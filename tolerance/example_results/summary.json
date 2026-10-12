@@ -1,0 +1,263 @@
+{
+  "unit": "mm",
+  "angle_convention": "half angle measured from central axis (degrees)",
+  "required_limits": {
+    "min_local_clearance": 0.04,
+    "max_local_clearance": 0.35,
+    "min_wall_thickness": 3.0
+  },
+  "nominal": {
+    "minimum_local_clearance": 0.1464634925301781,
+    "maximum_local_clearance": 0.21999999999999928,
+    "minimum_wall_thickness": 5.580950766099027,
+    "diametric_clearance_entrance": 0.1999999999999993,
+    "diametric_clearance_end": 0.179029864292918,
+    "shaft_diameter_end": 19.161901532198055,
+    "hole_diameter_end": 19.340931396490973,
+    "taper_diameter_change_per_length_shaft": 0.06984153898349546,
+    "taper_diameter_change_per_length_hole": 0.07158905029241884,
+    "centered_clearance_zero_crossing_z": 114.44847250986707,
+    "zero_crossing_within_engagement": false,
+    "taper_half_angle_mismatch_deg": 0.04999999999999982
+  },
+  "worst_case": {
+    "minimum_local_clearance": 0.04892309409302384,
+    "maximum_local_clearance": 0.30889196805986385,
+    "minimum_wall_thickness": 5.5343430506346625,
+    "passes_all_requirements": true,
+    "margin_min_clearance": 0.008923094093023838,
+    "margin_max_clearance": 0.041108031940136125,
+    "margin_min_wall": 2.5343430506346625
+  },
+  "rss_mrss": {
+    "definition": "RSS first-order 3sigma with tolerance half-ranges assumed +/-3sigma; MRSS=factor*RSS",
+    "factor_mrss": 1.5,
+    "critical_fraction_by_statistical_center": 1.0,
+    "critical_z_nominal": 12.0,
+    "critical_local_clearance": {
+      "center": 0.1464634925301781,
+      "rss_3sigma_half_width": 0.03998842612944747,
+      "mrss_half_width": 0.0599826391941712,
+      "sigma": 0.01332947537648249,
+      "contributors": {
+        "shaft_od": {
+          "signed_effect_3sigma": -0.019999999999999574,
+          "variance_share_pct": 25.01447361972916
+        },
+        "shaft_id": {
+          "signed_effect_3sigma": 0.0,
+          "variance_share_pct": 0.0
+        },
+        "hole_entry_dia": {
+          "signed_effect_3sigma": 0.019999999999999574,
+          "variance_share_pct": 25.01447361972916
+        },
+        "shaft_half_angle_deg": {
+          "signed_effect_3sigma": 0.012581694802451639,
+          "variance_share_pct": 9.89941815679739
+        },
+        "hole_half_angle_deg": {
+          "signed_effect_3sigma": -0.012582471251958553,
+          "variance_share_pct": 9.900640032807132
+        },
+        "engagement_length": {
+          "signed_effect_3sigma": -0.0002794708955818363,
+          "variance_share_pct": 0.004884324960650402
+        },
+        "radial_offset": {
+          "signed_effect_3sigma": -0.02,
+          "variance_share_pct": 25.01447361973023
+        },
+        "axis_tilt_deg": {
+          "signed_effect_3sigma": -0.008377582706334439,
+          "variance_share_pct": 4.389032787502158
+        },
+        "axial_advance": {
+          "signed_effect_3sigma": -0.0034920769491747733,
+          "variance_share_pct": 0.7626038387441113
+        }
+      }
+    },
+    "sensitivity_ranking": [
+      {
+        "parameter": "radial_offset",
+        "signed_effect_3sigma": -0.02,
+        "variance_share_pct": 25.01447361973023
+      },
+      {
+        "parameter": "shaft_od",
+        "signed_effect_3sigma": -0.019999999999999574,
+        "variance_share_pct": 25.01447361972916
+      },
+      {
+        "parameter": "hole_entry_dia",
+        "signed_effect_3sigma": 0.019999999999999574,
+        "variance_share_pct": 25.01447361972916
+      },
+      {
+        "parameter": "hole_half_angle_deg",
+        "signed_effect_3sigma": -0.012582471251958553,
+        "variance_share_pct": 9.900640032807132
+      },
+      {
+        "parameter": "shaft_half_angle_deg",
+        "signed_effect_3sigma": 0.012581694802451639,
+        "variance_share_pct": 9.89941815679739
+      },
+      {
+        "parameter": "axis_tilt_deg",
+        "signed_effect_3sigma": -0.008377582706334439,
+        "variance_share_pct": 4.389032787502158
+      },
+      {
+        "parameter": "axial_advance",
+        "signed_effect_3sigma": -0.0034920769491747733,
+        "variance_share_pct": 0.7626038387441113
+      },
+      {
+        "parameter": "engagement_length",
+        "signed_effect_3sigma": -0.0002794708955818363,
+        "variance_share_pct": 0.004884324960650402
+      },
+      {
+        "parameter": "shaft_id",
+        "signed_effect_3sigma": 0.0,
+        "variance_share_pct": 0.0
+      }
+    ],
+    "note": "Stationwise linearized RSS/MRSS are not rigorous envelopes of the minimum-across-depth statistic."
+  },
+  "monte_carlo": {
+    "samples": 30000,
+    "seed": 42,
+    "pass_count": 30000,
+    "fail_count": 0,
+    "reject_fraction_95pct_wilson_interval": [
+      1.3552527156068805e-20,
+      0.00012803223300477719
+    ],
+    "estimated_yield_pct": 100.0,
+    "estimated_reject_ppm": 0.0,
+    "invalid_geometry_count": 0,
+    "metrics": {
+      "minimum_local_clearance": {
+        "mean": 0.14636262676878253,
+        "std": 0.013195637434434495,
+        "min_sampled": 0.09673253945539508,
+        "max_sampled": 0.1984504242400701,
+        "p0_135": 0.10793810117277694,
+        "p50": 0.14638181299285907,
+        "p99_865": 0.1850930887840862
+      },
+      "maximum_local_clearance": {
+        "mean": 0.22018943255546927,
+        "std": 0.01155983400828953,
+        "min_sampled": 0.17018350994028297,
+        "max_sampled": 0.264780213951605,
+        "p0_135": 0.18614819343990502,
+        "p50": 0.2201164438366771,
+        "p99_865": 0.2540760891640763
+      },
+      "minimum_wall_thickness": {
+        "mean": 5.581063488278475,
+        "std": 0.009209082740888733,
+        "min_sampled": 5.545090053252429,
+        "max_sampled": 5.616750927128992,
+        "p0_135": 5.555030230817767,
+        "p50": 5.581036730969208,
+        "p99_865": 5.607749518399147
+      }
+    }
+  },
+  "input_dimensions": {
+    "shaft_od": {
+      "nominal": 20.0,
+      "lower_dev": -0.02,
+      "upper_dev": 0.02,
+      "lower_limit": 19.98,
+      "upper_limit": 20.02,
+      "stat_midpoint": 20.0,
+      "assumed_sigma": 0.006666666666666525
+    },
+    "shaft_id": {
+      "nominal": 8.0,
+      "lower_dev": -0.05,
+      "upper_dev": 0.05,
+      "lower_limit": 7.95,
+      "upper_limit": 8.05,
+      "stat_midpoint": 8.0,
+      "assumed_sigma": 0.016666666666666757
+    },
+    "hole_entry_dia": {
+      "nominal": 20.2,
+      "lower_dev": -0.02,
+      "upper_dev": 0.02,
+      "lower_limit": 20.18,
+      "upper_limit": 20.22,
+      "stat_midpoint": 20.2,
+      "assumed_sigma": 0.006666666666666525
+    },
+    "shaft_half_angle_deg": {
+      "nominal": 2.0,
+      "lower_dev": -0.03,
+      "upper_dev": 0.03,
+      "lower_limit": 1.97,
+      "upper_limit": 2.03,
+      "stat_midpoint": 2.0,
+      "assumed_sigma": 0.009999999999999972
+    },
+    "hole_half_angle_deg": {
+      "nominal": 2.05,
+      "lower_dev": -0.03,
+      "upper_dev": 0.03,
+      "lower_limit": 2.02,
+      "upper_limit": 2.0799999999999996,
+      "stat_midpoint": 2.05,
+      "assumed_sigma": 0.009999999999999934
+    },
+    "engagement_length": {
+      "nominal": 12.0,
+      "lower_dev": -0.1,
+      "upper_dev": 0.1,
+      "lower_limit": 11.9,
+      "upper_limit": 12.1,
+      "stat_midpoint": 12.0,
+      "assumed_sigma": 0.033333333333333215
+    },
+    "radial_offset": {
+      "nominal": 0.01,
+      "lower_dev": -0.01,
+      "upper_dev": 0.01,
+      "lower_limit": 0.0,
+      "upper_limit": 0.02,
+      "stat_midpoint": 0.01,
+      "assumed_sigma": 0.0033333333333333335
+    },
+    "axis_tilt_deg": {
+      "nominal": 0.03,
+      "lower_dev": -0.02,
+      "upper_dev": 0.02,
+      "lower_limit": 0.009999999999999998,
+      "upper_limit": 0.05,
+      "stat_midpoint": 0.03,
+      "assumed_sigma": 0.006666666666666668
+    },
+    "axial_advance": {
+      "nominal": 0.0,
+      "lower_dev": -0.05,
+      "upper_dev": 0.05,
+      "lower_limit": -0.05,
+      "upper_limit": 0.05,
+      "stat_midpoint": 0.0,
+      "assumed_sigma": 0.016666666666666666
+    }
+  },
+  "model_limitations": [
+    "Ideal circular rigid cones; no elastic contact, friction, roughness, or press-fit stress",
+    "Signed radial offset and tilt directions are unknown: envelope assumes they reinforce",
+    "Small-angle projected cross sections approximate noncoaxial geometry (tilt <=2 degrees)",
+    "No roundness, cylindricity, true position, runout, MMC bonus, or covariance model",
+    "Shaft must physically extend far enough to cover the engagement after axial advance",
+    "Process midpoint treated as statistical mean; tolerances treated as +/-3sigma truncated normals"
+  ]
+}

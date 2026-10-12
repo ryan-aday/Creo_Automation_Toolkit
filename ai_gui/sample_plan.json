@@ -1,0 +1,36 @@
+{
+  "template": "BRACKET_WORKING_COPY.PRT",
+  "dimensions": {
+    "WIDTH": 45.0,
+    "HEIGHT": 60.0,
+    "THICKNESS": 6.0
+  },
+  "assembly_context": {
+    "assembly": "MOUNTING_ASM.ASM",
+    "references": ["ASM_FRONT", "ASM_TOP"],
+    "notes": "Planning context only in this release."
+  },
+  "drawing": {
+    "template": "A3_TEMPLATE",
+    "name": "BRACKET_WORKING_COPY",
+    "general_views": [
+      {
+        "model_view": "FRONT",
+        "point": {"x": 120.0, "y": 100.0},
+        "name": "FRONT",
+        "scale": 1.0
+      }
+    ],
+    "projected_views": [
+      {
+        "parent_view": "FRONT",
+        "point": {"y": 80.0},
+        "name": "TOP"
+      }
+    ]
+  },
+  "notes": [
+    "Template, named dimensions, drawing template, and named model views must already exist."
+  ],
+  "output": {"save": true}
+}

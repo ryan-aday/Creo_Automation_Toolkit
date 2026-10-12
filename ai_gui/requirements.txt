@@ -1,0 +1,4 @@
+streamlit>=1.41,<2
+creopyson>=0.7.8,<0.8
+requests>=2.31,<3
+python-dotenv>=1.0,<2

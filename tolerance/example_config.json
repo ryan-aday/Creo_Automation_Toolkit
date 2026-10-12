@@ -1,0 +1,60 @@
+{
+  "description": "Illustrative dimensions only: replace with drawing values.",
+  "unit": "mm",
+  "parameters": {
+    "shaft_od": {
+      "nominal": 20.0,
+      "lower": -0.02,
+      "upper": 0.02
+    },
+    "shaft_id": {
+      "nominal": 8.0,
+      "lower": -0.05,
+      "upper": 0.05
+    },
+    "hole_entry_dia": {
+      "nominal": 20.2,
+      "lower": -0.02,
+      "upper": 0.02
+    },
+    "shaft_half_angle_deg": {
+      "nominal": 2.0,
+      "lower": -0.03,
+      "upper": 0.03
+    },
+    "hole_half_angle_deg": {
+      "nominal": 2.05,
+      "lower": -0.03,
+      "upper": 0.03
+    },
+    "engagement_length": {
+      "nominal": 12.0,
+      "lower": -0.1,
+      "upper": 0.1
+    },
+    "radial_offset": {
+      "nominal": 0.01,
+      "lower": -0.01,
+      "upper": 0.01
+    },
+    "axis_tilt_deg": {
+      "nominal": 0.03,
+      "lower": -0.02,
+      "upper": 0.02
+    },
+    "axial_advance": {
+      "nominal": 0.0,
+      "lower": -0.05,
+      "upper": 0.05
+    }
+  },
+  "requirements": {
+    "min_local_clearance": 0.04,
+    "max_local_clearance": 0.35,
+    "min_wall_thickness": 3.0
+  },
+  "mrss_factor": 1.5,
+  "monte_carlo_samples": 30000,
+  "seed": 42,
+  "profile_stations": 101
+}
