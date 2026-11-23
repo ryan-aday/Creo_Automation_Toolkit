@@ -1,0 +1,45 @@
+{
+  "units": "mm",
+  "seal": {
+    "cross_section_nominal": 3.53,
+    "cross_section_minus": 0.1,
+    "cross_section_plus": 0.1,
+    "width_minus": 0.1,
+    "width_plus": 0.1,
+    "height_terms": [
+      {
+        "name": "groove machining depth",
+        "nominal": 0.0,
+        "minus": 0.06,
+        "plus": 0.06,
+        "coefficient": 1
+      },
+      {
+        "name": "closure / mating-face envelope",
+        "nominal": 0.0,
+        "minus": 0.02,
+        "plus": 0.02,
+        "coefficient": 1
+      }
+    ],
+    "criteria": {
+      "squeeze_min_pct": 15.0,
+      "squeeze_max_pct": 30.0,
+      "fill_max_pct": 85.0
+    }
+  },
+  "radial_clearance": {
+    "shaft_radius_minus": 0.05,
+    "shaft_radius_plus": 0.05,
+    "bore_radius_minus": 0.05,
+    "bore_radius_plus": 0.05
+  },
+  "critical_wall": {
+    "wall_minus": 0.15,
+    "wall_plus": 0.15,
+    "minimum_allowable": 1.25
+  },
+  "metadata": {
+    "notes": "Demo only. Tolerances are assumptions, not transferred Creo model GD&T. Color cues must be deliberately assigned in Creo."
+  }
+}

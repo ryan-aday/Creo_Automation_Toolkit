@@ -1,0 +1,6 @@
+# Install into a dedicated Python environment. OCP ships as a cadquery dependency.
+cadquery>=2.4,<3
+creopyson>=0.7.8
+streamlit>=1.39
+pandas>=2.1
+pytest>=8

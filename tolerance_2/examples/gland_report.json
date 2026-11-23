@@ -1,0 +1,459 @@
+{
+  "step": "examples/example_face_gland_assembly.step",
+  "units": "mm",
+  "face_count": 12,
+  "color_roles": {
+    "neutral": 8,
+    "gland_wall": 2,
+    "gland_floor": 1,
+    "mating_seal": 1
+  },
+  "glands_detected": 1,
+  "nominal_interference_count": 0,
+  "findings": [
+    {
+      "type": "face_gland",
+      "id": "face_gland_1",
+      "geometry": {
+        "id": "face_gland_1",
+        "floor_component": "GLAND_HOUSING/GLAND_HOUSING",
+        "mate_component": "MATING_LID/MATING_LID",
+        "floor_face_index": 6,
+        "mate_face_index": 2,
+        "inner_wall_face_index": 7,
+        "outer_wall_face_index": 4,
+        "height_nominal_mm": 2.6500000000000004,
+        "width_nominal_mm": 4.699999999999999,
+        "radius_inner_mm": 14.0,
+        "radius_outer_mm": 18.7,
+        "confidence": "candidate: colored planar/cylindrical, coaxial and axis-aligned; confirm in CAD"
+      },
+      "height_stack_worst_case_mm": [
+        2.5700000000000003,
+        2.7300000000000004
+      ],
+      "height_stack_rss_mm": {
+        "mean": 2.6500000000000004,
+        "sigma": 0.021081851067789197,
+        "lower_3sigma": 2.5867544467966326,
+        "upper_3sigma": 2.713245553203368,
+        "assumption": "Independent centered normal variations, supplied bounds = +/-3 sigma; asymmetry approximated conservatively"
+      },
+      "result": {
+        "cross_section_mm": [
+          3.4299999999999997,
+          3.63
+        ],
+        "height_mm": [
+          2.5700000000000003,
+          2.7300000000000004
+        ],
+        "width_mm": [
+          4.6,
+          4.799999999999999
+        ],
+        "squeeze_min_pct": 20.4081632653061,
+        "squeeze_nominal_pct": 24.929178470254943,
+        "squeeze_max_pct": 29.20110192837465,
+        "fill_min_pct": 70.51381908237667,
+        "fill_nominal_pct": 78.57702107008642,
+        "fill_max_pct": 87.54113567308268,
+        "squeeze_pass": true,
+        "fill_pass": false,
+        "warnings": [
+          "2-D rectangular gland approximation: excludes stretch, swelling, thermal expansion, corner radii, extrusion, and compression-set effects"
+        ]
+      },
+      "pass": false
+    }
+  ],
+  "nominal_solid_pairs": [
+    {
+      "component_a": "GLAND_HOUSING/GLAND_HOUSING",
+      "component_b": "MATING_LID/MATING_LID",
+      "nominal_min_distance_mm": 0.0,
+      "nominal_overlap_volume_mm3": 0.0,
+      "nominal_condition": "contact",
+      "warning": "Boolean overlap and distance reflect nominal STEP solids, not tolerant assembly"
+    }
+  ],
+  "warnings": [
+    "No orange cross-component coaxial cylindrical face pair found",
+    "No red same-component coaxial wall pair found"
+  ],
+  "model_limitation": "Early-stage axis-aligned analytic geometry checks, NOT native Creo GD&T validation or certified production inspection",
+  "faces": [
+    {
+      "component": "GLAND_HOUSING/GLAND_HOUSING",
+      "index": 0,
+      "surface_type": "cylinder",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 2010.6192982976,
+      "bbox": [
+        -32.0000001,
+        -32.0000001,
+        -1e-07,
+        32.0000001,
+        32.0000001,
+        10.0000001
+      ],
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 32.0
+    },
+    {
+      "component": "GLAND_HOUSING/GLAND_HOUSING",
+      "index": 1,
+      "surface_type": "plane",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 3015.9289474462003,
+      "bbox": [
+        -32.0000001,
+        -32.0000001,
+        -1e-07,
+        32.0000001,
+        32.0000001,
+        1e-07
+      ],
+      "point": [
+        -2.051160198809e-15,
+        2.796030478528e-15,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    },
+    {
+      "component": "GLAND_HOUSING/GLAND_HOUSING",
+      "index": 2,
+      "surface_type": "plane",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 2118.4073422421325,
+      "bbox": [
+        -32.0000001,
+        -32.0000001,
+        9.9999999,
+        32.0000001,
+        32.0000001,
+        10.0000001
+      ],
+      "point": [
+        -2.051160198809e-15,
+        2.796030478528e-15,
+        10.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    },
+    {
+      "component": "GLAND_HOUSING/GLAND_HOUSING",
+      "index": 3,
+      "surface_type": "cylinder",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 502.6548245744,
+      "bbox": [
+        -8.000000099999848,
+        -8.0000001,
+        -1e-07,
+        8.00000010000015,
+        8.0000001,
+        10.0000001
+      ],
+      "point": [
+        1.50990331349e-13,
+        8.881784197001e-16,
+        0.0
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 8.0
+    },
+    {
+      "component": "GLAND_HOUSING/GLAND_HOUSING",
+      "index": 4,
+      "surface_type": "cylinder",
+      "role": "gland_wall",
+      "rgb": [
+        0.25,
+        0.6499999761581421,
+        0.4300000071525574
+      ],
+      "area": 311.363247897305,
+      "bbox": [
+        -18.7000001,
+        -18.7000001,
+        7.349999899999999,
+        18.7000001,
+        18.7000001,
+        10.0000001
+      ],
+      "point": [
+        0.0,
+        0.0,
+        7.35
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 18.7
+    },
+    {
+      "component": "GLAND_HOUSING/GLAND_HOUSING",
+      "index": 5,
+      "surface_type": "plane",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 414.69023027385265,
+      "bbox": [
+        -14.00000009999991,
+        -14.0000001,
+        9.9999999,
+        14.000000100000088,
+        14.0000001,
+        10.0000001
+      ],
+      "point": [
+        -2.051160198809e-15,
+        2.796030478528e-15,
+        10.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    },
+    {
+      "component": "GLAND_HOUSING/GLAND_HOUSING",
+      "index": 6,
+      "surface_type": "plane",
+      "role": "gland_floor",
+      "rgb": [
+        0.23000000417232513,
+        0.47999998927116394,
+        0.8700000047683716
+      ],
+      "area": 482.83137493021536,
+      "bbox": [
+        -18.7000001,
+        -18.7000001,
+        7.349999899999999,
+        18.7000001,
+        18.7000001,
+        7.3500001
+      ],
+      "point": [
+        -5.850011262201e-16,
+        1.576641333412e-15,
+        7.35
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    },
+    {
+      "component": "GLAND_HOUSING/GLAND_HOUSING",
+      "index": 7,
+      "surface_type": "cylinder",
+      "role": "gland_wall",
+      "rgb": [
+        0.25,
+        0.6499999761581421,
+        0.4300000071525574
+      ],
+      "area": 233.10617489637804,
+      "bbox": [
+        -14.00000009999991,
+        -14.0000001,
+        7.349999899999999,
+        14.000000100000088,
+        14.0000001,
+        10.0000001
+      ],
+      "point": [
+        8.853286493695e-14,
+        3.799693774118e-16,
+        7.35
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 14.0
+    },
+    {
+      "component": "MATING_LID/MATING_LID",
+      "index": 0,
+      "surface_type": "cylinder",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 804.24771931904,
+      "bbox": [
+        -32.0000001,
+        -32.0000001,
+        9.9999999,
+        32.0000001,
+        32.0000001,
+        14.0000001
+      ],
+      "point": [
+        0.0,
+        0.0,
+        10.0
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 32.0
+    },
+    {
+      "component": "MATING_LID/MATING_LID",
+      "index": 1,
+      "surface_type": "cylinder",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 201.06192982976,
+      "bbox": [
+        -8.000000099999848,
+        -8.0000001,
+        9.9999999,
+        8.00000010000015,
+        8.0000001,
+        14.0000001
+      ],
+      "point": [
+        1.50990331349e-13,
+        8.881784197001e-16,
+        10.0
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 8.0
+    },
+    {
+      "component": "MATING_LID/MATING_LID",
+      "index": 2,
+      "surface_type": "plane",
+      "role": "mating_seal",
+      "rgb": [
+        0.6299999952316284,
+        0.41999998688697815,
+        0.8500000238418579
+      ],
+      "area": 3015.9289474462003,
+      "bbox": [
+        -32.0000001,
+        -32.0000001,
+        9.9999999,
+        32.0000001,
+        32.0000001,
+        10.0000001
+      ],
+      "point": [
+        -2.051160198809e-15,
+        2.796030478528e-15,
+        10.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    },
+    {
+      "component": "MATING_LID/MATING_LID",
+      "index": 3,
+      "surface_type": "plane",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 3015.9289474462003,
+      "bbox": [
+        -32.0000001,
+        -32.0000001,
+        13.9999999,
+        32.0000001,
+        32.0000001,
+        14.0000001
+      ],
+      "point": [
+        -2.051160198809e-15,
+        2.796030478528e-15,
+        14.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    }
+  ]
+}

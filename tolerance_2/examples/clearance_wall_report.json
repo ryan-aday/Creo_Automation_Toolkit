@@ -1,0 +1,424 @@
+{
+  "step": "examples/example_radial_clearance_and_wall.step",
+  "units": "mm",
+  "face_count": 11,
+  "color_roles": {
+    "clearance": 2,
+    "neutral": 7,
+    "critical_wall": 2
+  },
+  "glands_detected": 0,
+  "nominal_interference_count": 0,
+  "findings": [
+    {
+      "type": "radial_clearance",
+      "geometry": {
+        "component_a": "SHAFT/SHAFT",
+        "face_a": 0,
+        "component_b": "SLEEVE/SLEEVE",
+        "face_b": 1,
+        "radial_difference_nominal_mm": 0.1999999999999993,
+        "axial_overlap_mm": 18.000000200000002,
+        "note": "Cylindrical radius difference only; distinguish bore-vs-shaft and control eccentricity before calling it clearance"
+      },
+      "radial_clearance_mm": [
+        0.0999999999999993,
+        0.29999999999999927
+      ],
+      "pass": true,
+      "caveat": "Coaxial, concentric cylinder envelope only; eccentricity and form GD&T excluded"
+    },
+    {
+      "type": "critical_wall",
+      "geometry": {
+        "component_a": "THIN_WALL_TUBE/THIN_WALL_TUBE",
+        "face_a": 0,
+        "component_b": "THIN_WALL_TUBE/THIN_WALL_TUBE",
+        "face_b": 1,
+        "radial_difference_nominal_mm": 1.5,
+        "axial_overlap_mm": 18.000000200000002,
+        "note": "Cylindrical radius difference only; distinguish bore-vs-shaft and control eccentricity before calling it clearance"
+      },
+      "radial_wall_mm": [
+        1.35,
+        1.65
+      ],
+      "required_min_mm": 1.25,
+      "pass": true,
+      "caveat": "Coaxial nominal wall; does not model local defects, overcut envelope, or eccentricity"
+    }
+  ],
+  "nominal_solid_pairs": [
+    {
+      "component_a": "SHAFT/SHAFT",
+      "component_b": "SLEEVE/SLEEVE",
+      "nominal_min_distance_mm": 0.19999999999991402,
+      "nominal_overlap_volume_mm3": 0.0,
+      "nominal_condition": "separated",
+      "warning": "Boolean overlap and distance reflect nominal STEP solids, not tolerant assembly"
+    },
+    {
+      "component_a": "SHAFT/SHAFT",
+      "component_b": "THIN_WALL_TUBE/THIN_WALL_TUBE",
+      "nominal_min_distance_mm": 9.999999999999897,
+      "nominal_overlap_volume_mm3": 0.0,
+      "nominal_condition": "separated",
+      "warning": "Boolean overlap and distance reflect nominal STEP solids, not tolerant assembly"
+    },
+    {
+      "component_a": "SLEEVE/SLEEVE",
+      "component_b": "THIN_WALL_TUBE/THIN_WALL_TUBE",
+      "nominal_min_distance_mm": 1.9999999999998956,
+      "nominal_overlap_volume_mm3": 0.0,
+      "nominal_condition": "separated",
+      "warning": "Boolean overlap and distance reflect nominal STEP solids, not tolerant assembly"
+    }
+  ],
+  "warnings": [
+    "No axial annular gland found (need blue plane, 2 green concentric cylinder walls, purple opposing plane)"
+  ],
+  "model_limitation": "Early-stage axis-aligned analytic geometry checks, NOT native Creo GD&T validation or certified production inspection",
+  "faces": [
+    {
+      "component": "SHAFT/SHAFT",
+      "index": 0,
+      "surface_type": "cylinder",
+      "role": "clearance",
+      "rgb": [
+        0.8999999761581421,
+        0.6399999856948853,
+        0.23000000417232513
+      ],
+      "area": 1130.9733552924001,
+      "bbox": [
+        -10.0000001,
+        -10.0000001,
+        -1e-07,
+        10.0000001,
+        10.0000001,
+        18.0000001
+      ],
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 10.0
+    },
+    {
+      "component": "SHAFT/SHAFT",
+      "index": 1,
+      "surface_type": "plane",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 314.15926535897927,
+      "bbox": [
+        -10.0000001,
+        -10.0000001,
+        -1e-07,
+        10.0000001,
+        10.0000001,
+        1e-07
+      ],
+      "point": [
+        -5.469760530158e-16,
+        6.857365063158e-16,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    },
+    {
+      "component": "SHAFT/SHAFT",
+      "index": 2,
+      "surface_type": "plane",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 314.15926535897927,
+      "bbox": [
+        -10.0000001,
+        -10.0000001,
+        17.9999999,
+        10.0000001,
+        10.0000001,
+        18.0000001
+      ],
+      "point": [
+        -5.469760530158e-16,
+        6.857365063158e-16,
+        18.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    },
+    {
+      "component": "SLEEVE/SLEEVE",
+      "index": 0,
+      "surface_type": "cylinder",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 2035.7520395263207,
+      "bbox": [
+        -18.0000001,
+        -18.0000001,
+        -1e-07,
+        18.0000001,
+        18.0000001,
+        18.0000001
+      ],
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 18.0
+    },
+    {
+      "component": "SLEEVE/SLEEVE",
+      "index": 1,
+      "surface_type": "cylinder",
+      "role": "clearance",
+      "rgb": [
+        0.8999999761581421,
+        0.6399999856948853,
+        0.23000000417232513
+      ],
+      "area": 1153.5928223982482,
+      "bbox": [
+        -10.200000099999913,
+        -10.200000099999997,
+        -1e-07,
+        10.200000100000084,
+        10.2000001,
+        18.0000001
+      ],
+      "point": [
+        8.526512829121e-14,
+        9.868649107779e-16,
+        0.0
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 10.2
+    },
+    {
+      "component": "SLEEVE/SLEEVE",
+      "index": 2,
+      "surface_type": "plane",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 691.0247200836108,
+      "bbox": [
+        -18.0000001,
+        -18.0000001,
+        -1e-07,
+        18.0000001,
+        18.0000001,
+        1e-07
+      ],
+      "point": [
+        -6.077511700175e-16,
+        4.807142605466e-16,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    },
+    {
+      "component": "SLEEVE/SLEEVE",
+      "index": 3,
+      "surface_type": "plane",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 691.0247200836108,
+      "bbox": [
+        -18.0000001,
+        -18.0000001,
+        17.9999999,
+        18.0000001,
+        18.0000001,
+        18.0000001
+      ],
+      "point": [
+        -6.077511700175e-16,
+        4.807142605466e-16,
+        18.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    },
+    {
+      "component": "THIN_WALL_TUBE/THIN_WALL_TUBE",
+      "index": 0,
+      "surface_type": "cylinder",
+      "role": "critical_wall",
+      "rgb": [
+        0.8600000143051147,
+        0.3199999928474426,
+        0.3199999928474426
+      ],
+      "area": 2431.5927138786606,
+      "bbox": [
+        -21.5000001,
+        -21.5000001,
+        -1e-07,
+        21.5000001,
+        21.5000001,
+        18.0000001
+      ],
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 21.5
+    },
+    {
+      "component": "THIN_WALL_TUBE/THIN_WALL_TUBE",
+      "index": 1,
+      "surface_type": "cylinder",
+      "role": "critical_wall",
+      "rgb": [
+        0.8600000143051147,
+        0.3199999928474426,
+        0.3199999928474426
+      ],
+      "area": 2261.9467105848003,
+      "bbox": [
+        -20.000000099999898,
+        -20.0000001,
+        -1e-07,
+        20.000000100000104,
+        20.0000001,
+        18.0000001
+      ],
+      "point": [
+        1.027808329402e-13,
+        1.652424966884e-15,
+        0.0
+      ],
+      "axis": [
+        -0.0,
+        -0.0,
+        -1.0
+      ],
+      "radius": 20.0
+    },
+    {
+      "component": "THIN_WALL_TUBE/THIN_WALL_TUBE",
+      "index": 2,
+      "surface_type": "plane",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 195.5641426859645,
+      "bbox": [
+        -21.5000001,
+        -21.5000001,
+        -1e-07,
+        21.5000001,
+        21.5000001,
+        1e-07
+      ],
+      "point": [
+        -5.088149330379e-16,
+        1.157596192763e-15,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    },
+    {
+      "component": "THIN_WALL_TUBE/THIN_WALL_TUBE",
+      "index": 3,
+      "surface_type": "plane",
+      "role": "neutral",
+      "rgb": [
+        0.7300000190734863,
+        0.7599999904632568,
+        0.7799999713897705
+      ],
+      "area": 195.5641426859645,
+      "bbox": [
+        -21.5000001,
+        -21.5000001,
+        17.9999999,
+        21.5000001,
+        21.5000001,
+        18.0000001
+      ],
+      "point": [
+        -5.088149330379e-16,
+        1.157596192763e-15,
+        18.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius": null
+    }
+  ]
+}

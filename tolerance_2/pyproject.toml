@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "creo-surface-tolerance-starter"
+version = "0.1.0"
+description = "Color-coded STEP/Creo surface tolerance and O-ring gland feasibility starter"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+cad = ["cadquery>=2.4,<3"]
+creo = ["creopyson>=0.7.8"]
+ui = ["streamlit>=1.39", "pandas>=2.1"]
+test = ["pytest>=8"]
+all = ["cadquery>=2.4,<3", "creopyson>=0.7.8", "streamlit>=1.39", "pandas>=2.1", "pytest>=8"]
+
+[project.scripts]
+tolstack = "tolstack.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
