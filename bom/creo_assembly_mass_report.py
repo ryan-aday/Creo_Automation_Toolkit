@@ -68,7 +68,7 @@ except ImportError as exc:
 
 
 APP_NAME = "Creo Assembly Mass Report"
-APP_VERSION = "2.0.0"
+APP_VERSION = "4.0.0"
 
 DEFAULT_OWNER_PARAMETERS = [
     "OWNER",
@@ -239,6 +239,31 @@ class Settings:
                 ("HARNESS", ["HARNESS"]),
             ]
         )
+    )
+    visio: dict[str, Any] = field(
+        default_factory=lambda: {
+            "enabled": False,
+            "required": False,
+            "output": None,
+            "high_value_substrings": [],
+            "match_workspace_drawings": True,
+            "drawing_patterns": ["*.drw", "*.DRW"],
+            "drawing_match_mode": "prefix_boundary",
+            "include_ancestors": True,
+            "include_images": True,
+            "visible": False,
+            "create_svg_preview": True,
+            "create_tree_spec": True,
+            "page_name": "High Value Feature Tree",
+            "node_width_in": 2.8,
+            "node_height_in": 0.8,
+            "image_width_in": 0.75,
+            "image_gap_in": 0.12,
+            "horizontal_gap_in": 0.55,
+            "vertical_gap_in": 0.9,
+            "page_margin_in": 0.6,
+            "font_size_pt": 8.5,
+        }
     )
 
 
@@ -541,6 +566,43 @@ class CreoAdapter:
             dpi=dpi,
             depth=24,
         )
+
+
+    def list_workspace_drawings(self, patterns: Sequence[str]) -> list[str]:
+        """Best-effort list of DRW files in the active Windchill workspace.
+
+        Falls back to the Creo working directory/session if Windchill listing is
+        not available. Results are file names only and are safe to store in the
+        report JSON sidecar for standalone Visio-tree generation.
+        """
+        found: list[Any] = []
+        method = getattr(self.client, "windchill_list_workspace_files", None)
+        if callable(method):
+            for pattern in patterns:
+                try:
+                    found.extend(method(filename=pattern) or [])
+                except Exception:
+                    pass
+        if not found:
+            try:
+                files = self.client.creo_list_files() or []
+                for item in files:
+                    name = item if isinstance(item, str) else (item.get("file") if isinstance(item, dict) else None)
+                    if name and re.search(r"\.drw(?:\.\d+)?$", str(name), flags=re.IGNORECASE):
+                        found.append(name)
+            except Exception:
+                pass
+        names: list[str] = []
+        for item in found:
+            if isinstance(item, str):
+                names.append(Path(item).name)
+            elif isinstance(item, dict):
+                for key in ("file", "filename", "name", "number"):
+                    value = item.get(key)
+                    if isinstance(value, str) and value.strip():
+                        names.append(Path(value).name)
+                        break
+        return sorted(set(names), key=str.casefold)
 
 
 def load_model_metadata(
@@ -1116,11 +1178,8 @@ def write_bom_sheet(
         "Material",
         "Category",
         "Owner",
-        "Owner Parameter",
         "Created By",
-        "Created By Parameter",
         "Last Modified By",
-        "Modified By Parameter",
         "Created On",
         "Modified On",
         "Thumbnail Path",
@@ -1163,11 +1222,8 @@ def write_bom_sheet(
             md.material,
             row.category,
             md.owner,
-            md.owner_parameter,
             md.created_by,
-            md.created_by_parameter,
             md.modified_by,
-            md.modified_by_parameter,
             md.created_on,
             md.modified_on,
             md.thumbnail_path,
@@ -1205,11 +1261,11 @@ def write_bom_sheet(
                     ws.cell(r, c).font = Font(color=color, bold=True)
 
         if row.warnings:
-            ws.cell(r, 25).fill = PatternFill("solid", fgColor="FFF2CC")
-            ws.cell(r, 25).font = Font(color="9C6500", bold=True)
+            ws.cell(r, 22).fill = PatternFill("solid", fgColor="FFF2CC")
+            ws.cell(r, 22).font = Font(color="9C6500", bold=True)
 
         if md.thumbnail_path:
-            path_cell = ws.cell(r, 24)
+            path_cell = ws.cell(r, 21)
             path_cell.hyperlink = Path(md.thumbnail_path).as_uri()
             path_cell.style = "Hyperlink"
             if settings.thumbnails:
@@ -1218,7 +1274,7 @@ def write_bom_sheet(
                     img.width = 96
                     img.height = 72
                     # Anchor over the Thumbnail Path cell; keep the path text too.
-                    ws.add_image(img, f"X{r}")
+                    ws.add_image(img, f"U{r}")
                     ws.row_dimensions[r].height = max(ws.row_dimensions[r].height or 15, 58)
                 except Exception:
                     # Path remains available even if Pillow/openpyxl image embedding fails.
@@ -1273,15 +1329,12 @@ def write_bom_sheet(
         14: 28,
         15: 18,
         16: 24,
-        17: 20,
+        17: 26,
         18: 26,
         19: 22,
-        20: 26,
-        21: 22,
-        22: 22,
-        23: 22,
-        24: 46,
-        25: 42,
+        20: 22,
+        21: 46,
+        22: 42,
     }
     for idx, width in widths.items():
         ws.column_dimensions[get_column_letter(idx)].width = width
@@ -1483,6 +1536,9 @@ def write_metadata_sheet(
         ("Creo Version Hint", settings.creo_version),
         ("Thumbnails Enabled", settings.thumbnails),
         ("Thumbnail Directory", str(settings.thumbnail_dir.resolve())),
+        ("Visio Export Enabled", bool(settings.visio.get("enabled", False))),
+        ("Visio High-Value Substrings", ", ".join(settings.visio.get("high_value_substrings", []))),
+        ("Visio Workspace Drawing Matching", bool(settings.visio.get("match_workspace_drawings", True))),
         ("Owner Parameters", ", ".join(settings.owner_parameters)),
         ("Creator Parameters", ", ".join(settings.creator_parameters)),
         ("Modifier Parameters", ", ".join(settings.modifier_parameters)),
@@ -1518,6 +1574,83 @@ def write_metadata_sheet(
         ws.cell(ws.max_row, 2).alignment = Alignment(wrap_text=True, vertical="top")
     ws.column_dimensions["A"].width = 30
     ws.column_dimensions["B"].width = 100
+
+
+
+def save_json_report(
+    output: Path,
+    root: Occurrence,
+    hierarchy_rows: Sequence[GroupRow],
+    unique_rows: Sequence[GroupRow],
+    report_unit: str,
+    warnings: Sequence[WarningRecord],
+    metadata: dict[str, ModelMetadata],
+    workspace_drawings: Sequence[str] = (),
+) -> Path:
+    """Write a machine-readable sidecar for harness and Visio-tree analysis."""
+    json_path = output.with_suffix(".json")
+
+    def row_dict(row: GroupRow) -> dict[str, Any]:
+        md = row.metadata
+        return {
+            "indices": list(row.indices),
+            "name": row.model,
+            "type": row.model_type,
+            "immediate_assembly": row.immediate_assembly,
+            "immediate_assembly_index": row.immediate_assembly_index,
+            "assembly_path": row.assembly_path,
+            "depth": row.depth,
+            "mass_unit": report_unit,
+            "mass": format_mass(row.mass_kg_each, report_unit),
+            "qty": row.qty,
+            "total_mass": format_mass(row.total_mass_kg, report_unit),
+            "qty_in_top_assembly": row.top_qty,
+            "native_mass_unit": md.native_mass_unit,
+            "material": md.material,
+            "category": row.category,
+            "owner": md.owner,
+            "created_by": md.created_by,
+            "last_modified_by": md.modified_by,
+            "created_on": md.created_on,
+            "modified_on": md.modified_on,
+            "thumbnail_path": md.thumbnail_path,
+            "warnings": sorted(set(row.warnings)),
+        }
+
+    occurrence_rows = []
+    for occ in iter_occurrences(root, include_root=True):
+        md = metadata.get(occ.model)
+        occurrence_rows.append(
+            {
+                "index": occ.path,
+                "name": occ.model,
+                "type": occ.model_type,
+                "parent_index": occ.parent_path,
+                "parent_name": occ.parent_model,
+                "depth": occ.depth,
+                "category": occ.category,
+                "mass_unit": report_unit,
+                "mass": format_mass(occ.mass_kg, report_unit),
+                "thumbnail_path": md.thumbnail_path if md else None,
+                "owner": md.owner if md else None,
+                "created_by": md.created_by if md else None,
+                "last_modified_by": md.modified_by if md else None,
+            }
+        )
+
+    payload = {
+        "schema": "creo-assembly-mass-report/v4",
+        "top_assembly": root.model,
+        "report_mass_unit": report_unit,
+        "derived_top_mass": format_mass(root.mass_kg, report_unit),
+        "hierarchy": [row_dict(r) for r in hierarchy_rows],
+        "unique_rollup": [row_dict(r) for r in unique_rows],
+        "occurrences": occurrence_rows,
+        "workspace_drawings": list(workspace_drawings),
+        "warnings": [dataclasses.asdict(w) for w in warnings],
+    }
+    json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return json_path
 
 
 def save_workbook(
@@ -1585,13 +1718,17 @@ def merge_settings(args: argparse.Namespace, config: dict[str, Any]) -> Settings
 
     # Config first.
     for field_name in dataclasses.asdict(settings):
-        if field_name in config and field_name != "categories":
+        if field_name in config and field_name not in ("categories", "visio"):
             value = config[field_name]
             if field_name in ("output", "thumbnail_dir"):
                 value = Path(value)
             setattr(settings, field_name, value)
     if "categories" in config:
         settings.categories = ordered_categories(config["categories"])
+    if isinstance(config.get("visio"), dict):
+        merged_visio = dict(settings.visio)
+        merged_visio.update(config["visio"])
+        settings.visio = merged_visio
 
     # CLI overrides.
     for name in (
@@ -1624,6 +1761,19 @@ def merge_settings(args: argparse.Namespace, config: dict[str, Any]) -> Settings
     if args.thumbnail_view:
         settings.thumbnail_views = args.thumbnail_view
 
+    if getattr(args, "visio", False):
+        settings.visio["enabled"] = True
+    if getattr(args, "visio_output", None):
+        settings.visio["output"] = str(Path(args.visio_output))
+    if getattr(args, "visio_high_value", None):
+        settings.visio["high_value_substrings"] = list(
+            settings.visio.get("high_value_substrings", [])
+        ) + list(args.visio_high_value)
+    if getattr(args, "visio_visible", False):
+        settings.visio["visible"] = True
+    if getattr(args, "visio_no_images", False):
+        settings.visio["include_images"] = False
+
     if args.category:
         # CLI category entries replace config/default categories if provided.
         parsed = collections.OrderedDict()
@@ -1650,6 +1800,12 @@ def merge_settings(args: argparse.Namespace, config: dict[str, Any]) -> Settings
 
     settings.output = settings.output.resolve()
     settings.thumbnail_dir = settings.thumbnail_dir.resolve()
+    visio_output = settings.visio.get("output")
+    if visio_output:
+        vp = Path(visio_output)
+        if not vp.is_absolute():
+            vp = settings.output.parent / vp
+        settings.visio["output"] = str(vp.resolve())
     return settings
 
 
@@ -1710,6 +1866,30 @@ def build_parser() -> argparse.ArgumentParser:
             "categories. First matching category wins. Example: "
             "--category FASTENER=NAS,MS,AN --category HARNESS=HARNESS,WH"
         ),
+    )
+    p.add_argument(
+        "--visio",
+        action="store_true",
+        help="Generate the high-value feature-tree Visio export after the report.",
+    )
+    p.add_argument(
+        "--visio-output",
+        help="Destination .vsdx path. Defaults beside the report workbook.",
+    )
+    p.add_argument(
+        "--visio-high-value",
+        action="append",
+        help="Additional high-value model-name substring. Repeat as needed.",
+    )
+    p.add_argument(
+        "--visio-visible",
+        action="store_true",
+        help="Show Microsoft Visio while generating the tree.",
+    )
+    p.add_argument(
+        "--visio-no-images",
+        action="store_true",
+        help="Do not place exported Creo thumbnails in Visio nodes.",
     )
     p.add_argument(
         "--debug",
@@ -1785,7 +1965,7 @@ def run(settings: Settings) -> Path:
     if not occurrences:
         console_warn("The assembly BOM contained no component occurrences.")
 
-    unique_models = sorted({o.model for o in occurrences}, key=str.casefold)
+    unique_models = sorted({o.model for o in occurrences} | {top_model}, key=str.casefold)
     console_info(
         f"Parsed {len(occurrences)} occurrence(s) across "
         f"{len(unique_models)} unique model(s)."
@@ -1811,6 +1991,17 @@ def run(settings: Settings) -> Path:
             restore_model=top_model,
         )
 
+    workspace_drawings: list[str] = []
+    if settings.visio.get("enabled") and settings.visio.get("match_workspace_drawings", True):
+        try:
+            patterns = settings.visio.get("drawing_patterns", ["*.drw", "*.DRW"])
+            if isinstance(patterns, str):
+                patterns = [patterns]
+            workspace_drawings = adapter.list_workspace_drawings(patterns)
+            console_info(f"Found {len(workspace_drawings)} workspace drawing(s) for Visio matching.")
+        except Exception as exc:
+            console_warn(f"Workspace drawing discovery for Visio failed: {exc}")
+
     console_info("Building hierarchy-preserving and global rollups ...")
     hierarchy_rows = group_hierarchy_rows(root, metadata)
     unique_rows = group_unique_rows(root, metadata)
@@ -1833,6 +2024,47 @@ def run(settings: Settings) -> Path:
         settings,
         warnings,
     )
+    json_output = save_json_report(
+        settings.output,
+        root,
+        hierarchy_rows,
+        unique_rows,
+        report_unit,
+        warnings,
+        metadata,
+        workspace_drawings,
+    )
+    console_info(f"JSON sidecar: {json_output}")
+
+    if settings.visio.get("enabled"):
+        console_info("Generating high-value Visio feature tree ...")
+        try:
+            from visio_tree_export import export_feature_tree
+
+            visio_cfg = {"visio": dict(settings.visio), "host": settings.host, "port": settings.port}
+            visio_output = settings.visio.get("output")
+            if visio_output:
+                visio_path = Path(visio_output)
+            else:
+                visio_path = settings.output.with_name(settings.output.stem + "_high_value_tree.vsdx")
+            visio_result = export_feature_tree(
+                json_output,
+                visio_cfg,
+                output=visio_path,
+                drawing_files=workspace_drawings,
+                host=settings.host,
+                port=settings.port,
+            )
+            if visio_result.get("vsdx"):
+                console_info(f"Visio diagram: {visio_result['vsdx']}")
+            if visio_result.get("svg"):
+                console_info(f"Visio SVG preview: {visio_result['svg']}")
+            if visio_result.get("spec"):
+                console_info(f"Visio tree spec: {visio_result['spec']}")
+        except Exception as exc:
+            console_warn(f"Visio export failed: {exc}")
+            if settings.visio.get("required", False):
+                raise
     print_report_summary(
         root,
         hierarchy_rows,

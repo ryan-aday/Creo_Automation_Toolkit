@@ -4,52 +4,84 @@
   "creo_version": 11,
   "output": "creo_assembly_mass_report.xlsx",
   "thumbnail_dir": "creo_report_thumbnails",
-  "thumbnails": false,
+  "thumbnails": true,
   "thumbnail_width": 3.0,
   "thumbnail_height": 3.0,
   "thumbnail_dpi": 100,
-  "thumbnail_views": [
-    "ISO",
-    "ISOMETRIC",
-    "TRIMETRIC",
-    "DEFAULT"
-  ],
+  "thumbnail_views": ["ISO", "ISOMETRIC", "TRIMETRIC", "DEFAULT"],
   "report_unit": null,
   "high_mass_warning": 50.0,
   "include_skeletons": false,
-  "owner_parameters": [
-    "OWNER",
-    "DESIGNER",
-    "DRAWN_BY",
-    "PTC_WM_CREATED_BY"
-  ],
-  "creator_parameters": [
-    "PTC_WM_CREATED_BY",
-    "CREATED_BY",
-    "CREATOR"
-  ],
-  "modifier_parameters": [
-    "PTC_WM_MODIFIED_BY",
-    "MODIFIED_BY",
-    "LAST_MODIFIED_BY"
-  ],
-  "created_on_parameters": [
-    "PTC_WM_CREATED_ON",
-    "CREATED_ON"
-  ],
-  "modified_on_parameters": [
-    "PTC_WM_MODIFIED_ON",
-    "MODIFIED_ON"
-  ],
+  "owner_parameters": ["OWNER", "DESIGNER", "DRAWN_BY", "PTC_WM_CREATED_BY"],
+  "creator_parameters": ["PTC_WM_CREATED_BY", "CREATED_BY", "CREATOR"],
+  "modifier_parameters": ["PTC_WM_MODIFIED_BY", "MODIFIED_BY", "LAST_MODIFIED_BY"],
+  "created_on_parameters": ["PTC_WM_CREATED_ON", "CREATED_ON"],
+  "modified_on_parameters": ["PTC_WM_MODIFIED_ON", "MODIFIED_ON"],
   "categories": {
-    "FASTENER": [
-      "NAS"
+    "FASTENER": ["NAS"],
+    "ASE": ["ASE"],
+    "HARNESS": ["HARNESS", "_ROUT"]
+  },
+  "visio": {
+    "enabled": true,
+    "required": false,
+    "output": "creo_high_value_feature_tree.vsdx",
+    "high_value_substrings": [
+      "13810001",
+      "13812421",
+      "13817000"
     ],
-    "ASE": [
-      "ASE"
-    ],
-    "HARNESS": [
-      "HARNESS"
+    "match_workspace_drawings": true,
+    "drawing_patterns": ["*.drw", "*.DRW"],
+    "drawing_match_mode": "prefix_boundary",
+    "include_ancestors": true,
+    "include_images": true,
+    "visible": false,
+    "create_svg_preview": true,
+    "create_tree_spec": true,
+    "page_name": "High Value Feature Tree",
+    "node_width_in": 2.8,
+    "node_height_in": 0.8,
+    "image_width_in": 0.75,
+    "image_gap_in": 0.12,
+    "horizontal_gap_in": 0.55,
+    "vertical_gap_in": 0.9,
+    "page_margin_in": 0.6,
+    "font_size_pt": 8.5
+  },
+  "harness": {
+    "harness_tokens": ["_ROUT", "_HARNESS"],
+    "xml_dir": "harness_xml",
+    "density_mode": "auto",
+    "default_length_unit": "mm",
+    "default_mass_unit": "kg",
+    "default_volumetric_density_unit": "kg/m3",
+    "mapkey_template": "cabling_export_mapkey.txt",
+    "mapkey_delay_ms": 1500,
+    "creo_host": "localhost",
+    "creo_port": 9056,
+    "cosmetic_rules": [
+      {
+        "name": "NOMEX_OVERBRAID",
+        "kind": "overbraid",
+        "harness_pattern": "*_ROUT*",
+        "connection_pattern": "*",
+        "thickness_mm": 0.5,
+        "material_density_kg_m3": 1150.0,
+        "coverage_fraction": 0.85,
+        "length_factor": 1.0
+      },
+      {
+        "name": "HARNESS_TAPE",
+        "kind": "tape",
+        "harness_pattern": "*_ROUT*",
+        "connection_pattern": "PWR_*",
+        "thickness_mm": 0.13,
+        "width_mm": 19.0,
+        "material_density_kg_m3": 1200.0,
+        "overlap_fraction": 0.5,
+        "length_factor": 1.0
+      }
     ]
   }
 }

@@ -38,8 +38,8 @@ name and lists all occurrence paths and parent assemblies.
   - Native mass unit.
   - Material.
   - Filename category.
-  - Owner and the parameter that supplied it.
-  - Creator / last modifier and source parameter.
+  - Owner.
+  - Creator / last modifier.
   - Windchill created/modified timestamps where exposed.
   - Thumbnail path.
   - Warning codes.
@@ -271,3 +271,549 @@ Before using the report for release/signoff, validate one known assembly with:
 CREOSON behavior can vary with Creo version, Windchill mapping, simplified
 representations, and local model standards, so this validation step is
 important.
+
+---
+
+# Version 3: Wiring Harness Mass Analysis
+
+Version 3 adds `harness_mass_report.py`, a separate Cabling-focused workflow.
+The base assembly report also writes a machine-readable JSON sidecar beside the
+XLSX workbook, for example:
+
+```text
+MAIN_ASSEMBLY_mass_report.xlsx
+MAIN_ASSEMBLY_mass_report.json
+```
+
+## Cleaner person fields
+
+The BOM worksheets now show the values people care about:
+
+- `Owner`
+- `Created By`
+- `Last Modified By`
+- `Created On`
+- `Modified On`
+
+The repetitive `Owner Parameter`, `Created By Parameter`, and
+`Modified By Parameter` columns have been removed from the BOM worksheets. The
+script can still use a prioritized list of Creo/Windchill parameter names
+internally to locate those values.
+
+## Harness discovery
+
+By default the harness script searches assembly names for `_ROUT`. Additional or
+replacement tokens can be supplied in `harness_config.example.json` or from the
+command line:
+
+```powershell
+python .\harness_mass_report.py .\MAIN_ASSEMBLY_mass_report.json `
+  --token _ROUT `
+  --token _HARNESS
+```
+
+The source can be either the JSON sidecar or the Excel workbook. Only matching
+`.asm` models are selected.
+
+## Generating one XML per harness
+
+Creo Parametric Cabling can export logical data as Creo Schematics XML. CREOSON
+does not expose a dedicated Cabling XML-export endpoint, so the automation uses
+`interface_mapkey()`.
+
+Record a mapkey in your own Creo release that performs:
+
+```text
+Cabling -> Logical Data -> Export -> Creo Schematic
+```
+
+Save the mapkey script body in a text file and replace the recorded output path
+with this exact placeholder:
+
+```text
+{xml_path}
+```
+
+Then set `mapkey_template` in `harness_config.example.json`, or copy
+`cabling_export_mapkey.example.txt` and use it as your starting point.
+
+Run:
+
+```powershell
+python .\harness_mass_report.py .\MAIN_ASSEMBLY_mass_report.json `
+  --config .\harness_config.json `
+  --export-xml `
+  --excel .\MAIN_ASSEMBLY_mass_report.xlsx
+```
+
+The script displays/activates each discovered routing assembly, substitutes a
+unique XML destination into the mapkey, executes the mapkey through CREOSON,
+and waits for the XML to appear in the configured XML directory.
+
+If the XML files already exist, omit `--export-xml`; the remaining analysis is
+fully automatic.
+
+## XML parsing model
+
+The parser uses Python's standard `xml.etree.ElementTree` library and converts
+XML element attributes/parameter entries into normalized dictionaries. It is
+intentionally schema-tolerant because Creo/Schematics XML varies between
+versions and site conventions.
+
+It searches spool records for fields such as:
+
+- `SPOOL_NAME`
+- `TYPE` / `OBJ_TYPE`
+- `WIRE_GAUGE`
+- `THICKNESS`, `DIAMETER`, or `OUTER_DIAMETER`
+- `DENSITY`
+- `MASS_UNITS`
+- `UNITS`
+- insulation/material/construction metadata
+
+It searches connection records for:
+
+- connection/wire/cable name
+- spool reference
+- routed length
+- length units
+- from/to references when present
+
+## Wire and cable mass equations
+
+### Creo spool linear-density mode — default
+
+PTC defines Cabling spool `DENSITY` as a **linear density** in mass per unit
+length. Accordingly, the default calculation is:
+
+```text
+m_wire = lambda * L
+```
+
+where:
+
+- `m_wire` = wire/cable mass
+- `lambda` = spool linear density
+- `L` = routed connection length
+
+Diameter is **not multiplied into this equation**, because it is already
+implicitly represented by the spool's linear density.
+
+### Volumetric-density mode
+
+For custom XML where density represents material density instead of Creo linear
+density, set:
+
+```json
+"density_mode": "volumetric"
+```
+
+The calculation becomes:
+
+```text
+A = pi*d^2/4
+m_wire = rho*A*L
+```
+
+where `rho` is volumetric density and `d` is diameter.
+
+### Gauge fallback
+
+If XML does not contain `THICKNESS` / diameter but contains an AWG gauge, the
+script derives the **bare conductor diameter** from:
+
+```text
+d_mm = 0.127 * 92^((36-AWG)/39)
+```
+
+This is deliberately reported as an `AWG bare-conductor fallback`, because the
+insulated outside diameter can be materially larger. Explicit Creo spool
+`THICKNESS` is preferred whenever present.
+
+## Tape mass
+
+When tape is only cosmetic in Creo, a rule can specify width, thickness,
+material density, overlap, and either a length override or a factor applied to
+the routed connection length.
+
+For helical tape wrapping:
+
+```text
+pitch = width * (1 - overlap)
+L_tape = L_axial * sqrt(1 + (pi*D/pitch)^2)
+V_tape = L_tape * width * thickness
+m_tape = rho_tape * V_tape
+```
+
+An areal-density input may be used instead of volumetric density.
+
+## Overbraid mass
+
+For an assumed thin overbraid shell:
+
+```text
+A_surface = pi*D*L
+V_braid ~= A_surface * thickness * coverage
+m_braid = rho_braid * V_braid
+```
+
+Alternatively, if an areal density is known:
+
+```text
+m_braid = areal_density * A_surface * coverage
+```
+
+The `coverage_fraction` is useful because braided sleeving is not a fully dense
+solid cylindrical shell.
+
+## Cosmetic-rule example
+
+See `harness_config.example.json`. A rule can be scoped independently by both
+harness and connection wildcard patterns:
+
+```json
+{
+  "name": "HARNESS_TAPE",
+  "kind": "tape",
+  "harness_pattern": "*_ROUT*",
+  "connection_pattern": "PWR_*",
+  "thickness_mm": 0.13,
+  "width_mm": 19.0,
+  "material_density_kg_m3": 1200.0,
+  "overlap_fraction": 0.5,
+  "length_factor": 1.0
+}
+```
+
+A fixed cosmetic application length can be supplied with `length_m` when the
+covering length does not match the routed connection length.
+
+## Harness workbook sheets
+
+Running the harness analyzer against an Excel report adds/replaces:
+
+### `Harness Masses`
+
+A detailed connection-level table containing:
+
+- source assembly index
+- harness assembly
+- immediate owning assembly
+- owner
+- creator
+- last modifier
+- connection name
+- spool/covering name
+- item type
+- wire gauge
+- effective diameter
+- density mode and normalized density
+- routed/application length
+- calculated mass
+- from/to references
+- material/construction field
+- assumptions / diameter source
+- XML source file
+- warnings
+
+Tape and overbraid assumption rows are visually separated from ordinary
+wire/cable rows.
+
+### `Harness Summary`
+
+One row per routing assembly containing:
+
+- harness/model name and source indices
+- immediate assembly
+- owner/creator/modifier
+- XML path
+- number of parsed spools
+- number of connections
+- calculated total harness mass
+- unresolved row count
+- warnings
+
+A harness-mass bar chart is added to the summary sheet.
+
+## Suggested workflow
+
+```powershell
+# 1. Build the ordinary assembly report + JSON sidecar.
+python .\creo_assembly_mass_report.py `
+  --assembly MAIN_ASSEMBLY.asm `
+  --output .\MAIN_ASSEMBLY_mass_report.xlsx
+
+# 2. Discover routing assemblies, export their XML, calculate mass,
+#    and attach Harness Masses / Harness Summary to the workbook.
+python .\harness_mass_report.py .\MAIN_ASSEMBLY_mass_report.json `
+  --config .\harness_config.json `
+  --export-xml `
+  --excel .\MAIN_ASSEMBLY_mass_report.xlsx
+```
+
+For the first validation run, compare at least one known harness against Creo
+Cabling mass properties and manually check the XML spool density units and
+connection lengths. Site-specific spool libraries sometimes use nonstandard
+unit strings; add aliases if your installation does.
+
+---
+
+# Version 4: High-Value Visio Feature-Tree Export
+
+Version 4 adds a hierarchy-aware Visio export to the original
+`creo_assembly_mass_report.py` and also includes the independent
+`visio_tree_export.py` troubleshooting utility.
+
+The feature tree is occurrence-based rather than globally de-duplicated. This
+is important because the component index is the hierarchy key:
+
+```text
+0
+├── 0.1
+│   ├── 0.1.1
+│   └── 0.1.2
+│       └── 0.1.2.6
+└── 0.2
+```
+
+`0.1.2.6` therefore always connects directly to `0.1.2`; the diagram does not
+infer parentage from model names.
+
+## Selecting high-value models
+
+A model is considered high-value when **either** of these tests succeeds.
+
+### 1. Explicit configured substrings
+
+The shared `config.example.json` can contain:
+
+```json
+"visio": {
+  "high_value_substrings": [
+    "13810001",
+    "13812421",
+    "13817000"
+  ]
+}
+```
+
+Matching is case-insensitive and checks the complete Creo model filename.
+
+You can add values from the command line as well:
+
+```powershell
+python .\creo_assembly_mass_report.py `
+  --assembly MAIN_ASSEMBLY.asm `
+  --output .\MAIN_ASSEMBLY_mass_report.xlsx `
+  --visio `
+  --visio-high-value 13810001 `
+  --visio-high-value 13812421
+```
+
+### 2. Drawings present in the workspace
+
+When `match_workspace_drawings` is enabled, the integrated script queries the
+active Windchill workspace for `.DRW` files. If Windchill listing is not
+available it falls back to the Creo working directory/session where possible.
+
+The default `prefix_boundary` rule intentionally supports the following naming
+conventions:
+
+```text
+13810001.DRW  ->  13810001-001.PRT
+13812421.DRW  ->  13812421_insert_text.ASM
+```
+
+The drawing stem must be followed by a normal separator such as `-` or `_`, so
+`13810001.DRW` does not loosely match an unrelated `138100011.PRT`.
+
+Available drawing-match modes are:
+
+- `prefix_boundary` — recommended/default.
+- `prefix` — any model name beginning with the drawing stem.
+- `substring` — most permissive; drawing/model stem may occur inside the other.
+
+## Ancestor/context nodes
+
+By default `include_ancestors` is `true`.
+
+This means that if only `0.1.2.6` is high-value, the diagram still includes
+`0`, `0.1`, and `0.1.2` as context nodes so the high-value component can be
+mapped to its actual immediate subassembly. Context nodes use a more subdued
+style than selected high-value nodes.
+
+## Depth-row layout
+
+Nodes at the same hierarchy depth are assigned the same vertical position.
+For example:
+
+```text
+0.1.1.2
+0.1.2.4
+```
+
+both have depth 4 and therefore appear on the same diagram row.
+
+Horizontal placement is subtree-aware rather than simple sequential placement:
+leaf nodes are distributed left-to-right and each parent is centered over its
+retained children. The page width expands automatically for broad trees instead
+of wrapping a depth level onto multiple rows.
+
+## Thumbnail images
+
+When both of the following are true:
+
+```json
+"thumbnails": true,
+"visio": {
+  "include_images": true
+}
+```
+
+the Visio export reuses the ISO/model JPEGs already generated by the mass-report
+script. It does not re-render the models a second time.
+
+If a thumbnail is missing, the feature-tree node is still generated normally.
+
+## Integrated Visio generation
+
+The simplest command is:
+
+```powershell
+python .\creo_assembly_mass_report.py `
+  --assembly MAIN_ASSEMBLY.asm `
+  --output .\MAIN_ASSEMBLY_mass_report.xlsx `
+  --config .\config.json `
+  --thumbnails `
+  --visio
+```
+
+Or enable it entirely in `config.json`:
+
+```json
+"visio": {
+  "enabled": true,
+  "output": "MAIN_ASSEMBLY_high_value_tree.vsdx",
+  "high_value_substrings": ["13810001", "13812421"],
+  "match_workspace_drawings": true,
+  "include_ancestors": true,
+  "include_images": true
+}
+```
+
+The normal report now stores an occurrence-level hierarchy and any discovered
+workspace drawing names in its JSON sidecar. That makes the same hierarchy
+available to the independent exporter without re-querying the full BOM.
+
+## Native Visio output
+
+The `.vsdx` backend uses Microsoft Visio COM automation. Therefore native Visio
+creation requires:
+
+- Windows.
+- Microsoft Visio desktop installed.
+- `pywin32` installed in the Python environment running the script.
+
+The exporter creates ordinary editable Visio rectangles and native dynamic
+connectors. Parent/child connectors are glued to the shapes so the diagram can
+still be edited after generation.
+
+By default Visio runs hidden. Set:
+
+```json
+"visible": true
+```
+
+or use:
+
+```powershell
+--visio-visible
+```
+
+to watch the diagram being built.
+
+## Standalone troubleshooting exporter
+
+If report generation works but the Visio integration does not, run the same
+feature-tree export independently:
+
+```powershell
+python .\visio_tree_export.py `
+  .\MAIN_ASSEMBLY_mass_report.json `
+  --config .\config.json `
+  --output .\MAIN_ASSEMBLY_high_value_tree.vsdx
+```
+
+It also accepts the Excel workbook:
+
+```powershell
+python .\visio_tree_export.py `
+  .\MAIN_ASSEMBLY_mass_report.xlsx `
+  --config .\config.json
+```
+
+The JSON input is preferred because Version 4 stores the exact ungrouped
+occurrence tree there.
+
+If the JSON was created before workspace drawing discovery or the standalone
+script is being run independently, use:
+
+```powershell
+python .\visio_tree_export.py `
+  .\MAIN_ASSEMBLY_mass_report.json `
+  --config .\config.json `
+  --discover-drawings
+```
+
+## Preview-only diagnostic mode
+
+A Visio installation is **not** required to test selection and tree layout.
+Run:
+
+```powershell
+python .\visio_tree_export.py `
+  .\MAIN_ASSEMBLY_mass_report.json `
+  --config .\config.json `
+  --preview-only
+```
+
+This produces:
+
+```text
+MAIN_ASSEMBLY_mass_report_high_value_tree.svg
+MAIN_ASSEMBLY_mass_report_high_value_tree.tree.json
+```
+
+The SVG is useful for visually checking:
+
+- which models were selected;
+- whether the expected ancestor chain was retained;
+- whether indices are mapped to the correct parent;
+- whether the depth rows look correct;
+- whether cached thumbnails resolve correctly.
+
+The `.tree.json` file records each node's position, selection reason, matched
+drawing names, parent index, and the generated edges. It is intended to make
+COM/Visio problems distinguishable from hierarchy-selection problems.
+
+## Failure behavior in the integrated report
+
+`visio.required` defaults to `false`.
+
+Therefore a missing Visio installation or COM error does **not** destroy an
+otherwise valid Excel/JSON mass report. The console prints the Visio error and
+the rest of the report remains available. Set:
+
+```json
+"required": true
+```
+
+if your release workflow requires Visio generation to succeed before the report
+run is considered successful.
+
+## Shared configuration file
+
+`config.example.json` now contains report, Visio, and harness settings in one
+file. `harness_mass_report.py` remains backward-compatible with the original
+flat `harness_config.json`, but it can also read the nested `harness` object from
+the shared config.
