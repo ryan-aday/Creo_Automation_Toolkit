@@ -8,19 +8,56 @@
   "thumbnail_width": 3.0,
   "thumbnail_height": 3.0,
   "thumbnail_dpi": 100,
-  "thumbnail_views": ["ISO", "ISOMETRIC", "TRIMETRIC", "DEFAULT"],
+  "thumbnail_views": [
+    "ISO",
+    "ISOMETRIC",
+    "TRIMETRIC",
+    "DEFAULT"
+  ],
   "report_unit": null,
   "high_mass_warning": 50.0,
   "include_skeletons": false,
-  "owner_parameters": ["OWNER", "DESIGNER", "DRAWN_BY", "PTC_WM_CREATED_BY"],
-  "creator_parameters": ["PTC_WM_CREATED_BY", "CREATED_BY", "CREATOR"],
-  "modifier_parameters": ["PTC_WM_MODIFIED_BY", "MODIFIED_BY", "LAST_MODIFIED_BY"],
-  "created_on_parameters": ["PTC_WM_CREATED_ON", "CREATED_ON"],
-  "modified_on_parameters": ["PTC_WM_MODIFIED_ON", "MODIFIED_ON"],
+  "owner_parameters": [
+    "OWNER",
+    "DESIGNER",
+    "DRAWN_BY",
+    "PTC_WM_CREATED_BY"
+  ],
+  "creator_parameters": [
+    "PTC_WM_CREATED_BY",
+    "CREATED_BY",
+    "CREATOR"
+  ],
+  "modifier_parameters": [
+    "PTC_WM_MODIFIED_BY",
+    "MODIFIED_BY",
+    "LAST_MODIFIED_BY"
+  ],
+  "created_on_parameters": [
+    "PTC_WM_CREATED_ON",
+    "CREATED_ON"
+  ],
+  "modified_on_parameters": [
+    "PTC_WM_MODIFIED_ON",
+    "MODIFIED_ON"
+  ],
   "categories": {
-    "FASTENER": ["NAS"],
-    "ASE": ["ASE"],
-    "HARNESS": ["HARNESS", "_ROUT"]
+    "FASTENER": [
+      "NAS"
+    ],
+    "ASE": [
+      "ASE"
+    ],
+    "HARNESS": [
+      "HARNESS",
+      "_ROUT"
+    ],
+    "EXAMPLE_BRANCH": {
+      "filename_substrings": [],
+      "index_prefixes": [
+        "0.2"
+      ]
+    }
   },
   "visio": {
     "enabled": true,
@@ -32,7 +69,10 @@
       "13817000"
     ],
     "match_workspace_drawings": true,
-    "drawing_patterns": ["*.drw", "*.DRW"],
+    "drawing_patterns": [
+      "*.drw",
+      "*.DRW"
+    ],
     "drawing_match_mode": "prefix_boundary",
     "include_ancestors": true,
     "include_images": true,
@@ -41,16 +81,22 @@
     "create_tree_spec": true,
     "page_name": "High Value Feature Tree",
     "node_width_in": 2.8,
-    "node_height_in": 0.8,
+    "node_height_in": 1.25,
     "image_width_in": 0.75,
     "image_gap_in": 0.12,
     "horizontal_gap_in": 0.55,
     "vertical_gap_in": 0.9,
     "page_margin_in": 0.6,
-    "font_size_pt": 8.5
+    "font_size_pt": 8.5,
+    "progid": null,
+    "use_running_instance": false,
+    "prefer_invisible_app": true
   },
   "harness": {
-    "harness_tokens": ["_ROUT", "_HARNESS"],
+    "harness_tokens": [
+      "_ROUT",
+      "_HARNESS"
+    ],
     "xml_dir": "harness_xml",
     "density_mode": "auto",
     "default_length_unit": "mm",
@@ -83,5 +129,41 @@
         "length_factor": 1.0
       }
     ]
-  }
+  },
+  "summary_pie": true,
+  "descriptor_lookup": {
+    "path": null,
+    "sheet": "Parts",
+    "substring_column": "Filename Substring",
+    "descriptor_columns": [
+      "Descriptor"
+    ]
+  },
+  "column_order": [
+    "Index",
+    "Name",
+    "Mass Units",
+    "Mass",
+    "Qty",
+    "Total Mass",
+    "Type",
+    "Immediate Assembly",
+    "Immediate Assembly Index",
+    "Assembly Path",
+    "Depth",
+    "Qty in Top Assembly",
+    "Native Mass Units",
+    "Material",
+    "Category",
+    "Owner",
+    "Created By",
+    "Last Modified By",
+    "Created On",
+    "Modified On",
+    "Thumbnail Path",
+    "Warnings",
+    "Density (native mass/length³)",
+    "Density Source",
+    "Descriptor"
+  ]
 }

@@ -68,7 +68,7 @@ except ImportError as exc:
 
 
 APP_NAME = "Creo Assembly Mass Report"
-APP_VERSION = "4.0.0"
+APP_VERSION = "5.1.0"
 
 DEFAULT_OWNER_PARAMETERS = [
     "OWNER",
@@ -145,6 +145,9 @@ class ModelMetadata:
     native_mass_unit: Optional[str] = None
     native_mass: float = math.inf
     material: Optional[str] = None
+    density: Optional[float] = None
+    density_source: Optional[str] = None
+    descriptor: Optional[str] = None
     owner: Optional[str] = None
     owner_parameter: Optional[str] = None
     created_by: Optional[str] = None
@@ -201,6 +204,9 @@ class GroupRow:
 
 @dataclass
 class Settings:
+    column_order: list[str] = field(default_factory=list)
+    summary_pie: bool = True
+    descriptor_lookup: dict = field(default_factory=dict)
     host: str = "localhost"
     port: int = 9056
     assembly: Optional[str] = None
@@ -263,6 +269,9 @@ class Settings:
             "vertical_gap_in": 0.9,
             "page_margin_in": 0.6,
             "font_size_pt": 8.5,
+            "progid": None,
+            "use_running_instance": False,
+            "prefer_invisible_app": True,
         }
     )
 
@@ -471,14 +480,26 @@ def report_unit_supported(unit: Optional[str]) -> bool:
     return normalize_mass_unit(unit) in MASS_UNIT_TO_KG
 
 
-def classify_model(model: str, categories: collections.OrderedDict[str, list[str]]) -> str:
-    upper = model.upper()
-    for category, patterns in categories.items():
-        for pattern in patterns:
-            p = pattern.strip().upper()
-            if p and p in upper:
-                return category
-    return "OTHER"
+def classify_model(model, categories, index=""):
+    """Index rules win globally; deepest prefix wins; config order breaks ties."""
+    index = str(index).strip().rstrip(".")
+    model = str(model).upper()
+    matches = []
+    names_matched = []
+    for order, (category, rules) in enumerate(categories.items()):
+        if isinstance(rules, dict):
+            names = rules.get("filename_substrings", [])
+            prefixes = rules.get("index_prefixes", [])
+        else:
+            names = [p for p in rules if not p.startswith("index:")]
+            prefixes = [p[6:] for p in rules if p.startswith("index:")]
+        for prefix in prefixes:
+            prefix = str(prefix).strip().rstrip(".")
+            if prefix and (index == prefix or index.startswith(prefix + ".")):
+                matches.append((index == prefix, len(prefix.split(".")), -order, category))
+        if any(str(n).strip() and str(n).strip().upper() in model for n in names):
+            names_matched.append(category)
+    return max(matches)[-1] if matches else (names_matched[0] if names_matched else "OTHER")
 
 
 class CreoAdapter:
@@ -623,9 +644,12 @@ def load_model_metadata(
         )
     )
 
+    from descriptor_lookup import load_descriptors, find_descriptor
+    descriptors = load_descriptors(settings.descriptor_lookup)
     for model in tqdm(models, desc="Reading Creo model data", unit="model"):
         model_type = model_type_from_name(model)
         md = ModelMetadata(model=model, model_type=model_type)
+        md.descriptor = find_descriptor(model, descriptors)
 
         # Mass unit is useful for both part records and report-unit inference.
         try:
@@ -647,6 +671,16 @@ def load_model_metadata(
                 props = adapter.get_massprops(model)
                 raw_mass = props.get("mass", math.inf)
                 md.native_mass = float(raw_mass)
+                # Mass properties density is in the model's native mass/length^3 units.
+                raw_density = props.get("density")
+                if raw_density is not None:
+                    try:
+                        d = float(raw_density)
+                        if math.isfinite(d) and d > 0:
+                            md.density = d
+                            md.density_source = "Creo mass properties (native units)"
+                    except (TypeError, ValueError):
+                        pass
             except Exception as exc:
                 md.native_mass = math.inf
                 md.warnings.append("MASS_READ_FAILED")
@@ -842,7 +876,7 @@ def assign_occurrence_properties(
     categories: collections.OrderedDict[str, list[str]],
 ) -> None:
     for occ in iter_occurrences(root, include_root=False):
-        occ.category = classify_model(occ.model, categories)
+        occ.category = classify_model(occ.model, categories, occ.path)
         if occ.is_part:
             md = metadata[occ.model]
             occ.mass_kg = mass_to_kg(md.native_mass, md.native_mass_unit)
@@ -854,9 +888,9 @@ def assign_occurrence_properties(
         for child in occ.children:
             child_mass = derive(child)
             if not math.isfinite(child_mass):
-                occ.mass_kg = math.inf
-                return math.inf
-            total += child_mass
+                total = math.inf
+            else:
+                total += child_mass
         occ.mass_kg = total
         return total
 
@@ -915,10 +949,10 @@ def group_hierarchy_rows(
     top_qty = top_model_quantities(root)
     groups: dict[tuple[str, str], list[Occurrence]] = collections.defaultdict(list)
     for occ in iter_occurrences(root):
-        groups[(occ.parent_path, occ.model)].append(occ)
+        groups[(occ.parent_path, occ.model, occ.category)].append(occ)
 
     rows: list[GroupRow] = []
-    for (parent_path, model), occurrences in groups.items():
+    for (parent_path, model, category), occurrences in groups.items():
         occurrences.sort(key=lambda o: natural_path_key(o.path))
         first = occurrences[0]
         masses = [o.mass_kg for o in occurrences]
@@ -951,7 +985,7 @@ def group_hierarchy_rows(
                 qty=len(occurrences),
                 total_mass_kg=total_mass,
                 top_qty=top_qty[model],
-                category=first.category,
+                category=first.category if len({o.category for o in occurrences}) == 1 else "MIXED",
                 metadata=metadata[model],
                 warnings=row_warnings,
             )
@@ -1020,7 +1054,7 @@ def group_unique_rows(
                 qty=len(occurrences),
                 total_mass_kg=total,
                 top_qty=len(occurrences),
-                category=first.category,
+                category=first.category if len({o.category for o in occurrences}) == 1 else "MIXED",
                 metadata=metadata[model],
                 warnings=row_warnings,
             )
@@ -1152,6 +1186,20 @@ def warnings_text(codes: Sequence[str]) -> str:
     return "; ".join(sorted(set(codes)))
 
 
+BOM_COLUMNS = ['Index', 'Name', 'Mass Units', 'Mass', 'Qty', 'Total Mass', 'Type', 'Immediate Assembly', 'Immediate Assembly Index', 'Assembly Path', 'Depth', 'Qty in Top Assembly', 'Native Mass Units', 'Material', 'Category', 'Owner', 'Created By', 'Last Modified By', 'Created On', 'Modified On', 'Thumbnail Path', 'Warnings', 'Density (native mass/length³)', 'Density Source', 'Descriptor']
+
+def resolve_column_order(order):
+    """Listed columns first; append omitted columns in default order."""
+    if not isinstance(order, list) or any(not isinstance(x, str) for x in order):
+        raise ValueError("column_order must be a JSON list of column names")
+    if len(set(order)) != len(order):
+        raise ValueError("column_order contains duplicate column names")
+    unknown = [x for x in order if x not in BOM_COLUMNS]
+    if unknown:
+        raise ValueError(f"Unknown column_order entries: {unknown}. Valid names: {BOM_COLUMNS}")
+    return order + [x for x in BOM_COLUMNS if x not in order]
+
+
 def write_bom_sheet(
     wb: Workbook,
     sheet_name: str,
@@ -1161,30 +1209,9 @@ def write_bom_sheet(
     unique_sheet: bool = False,
 ) -> None:
     ws = wb.create_sheet(sheet_name)
-    headers = [
-        "Index",
-        "Name",
-        "Mass Units",
-        "Mass",
-        "Qty",
-        "Total Mass",
-        "Type",
-        "Immediate Assembly",
-        "Immediate Assembly Index",
-        "Assembly Path",
-        "Depth",
-        "Qty in Top Assembly",
-        "Native Mass Units",
-        "Material",
-        "Category",
-        "Owner",
-        "Created By",
-        "Last Modified By",
-        "Created On",
-        "Modified On",
-        "Thumbnail Path",
-        "Warnings",
-    ]
+    default_headers = BOM_COLUMNS
+    headers = resolve_column_order(settings.column_order)
+    col = {name: i for i, name in enumerate(headers, 1)}
     ws.append(headers)
 
     header_fill = PatternFill("solid", fgColor="1F4E78")
@@ -1228,8 +1255,12 @@ def write_bom_sheet(
             md.modified_on,
             md.thumbnail_path,
             warnings_text(row.warnings),
+            md.density,
+            md.density_source,
+            md.descriptor,
         ]
-        ws.append(excel_row)
+        values = dict(zip(default_headers, excel_row, strict=True))
+        ws.append([values[h] for h in headers])
         r = ws.max_row
 
         # Base alignment and borders.
@@ -1246,7 +1277,7 @@ def write_bom_sheet(
                 ws.cell(r, c).fill = fill
                 ws.cell(r, c).font = Font(
                     color=font_color,
-                    bold=(c in (1, 2, 6, 7)),
+                    bold=(c in (col["Index"], col["Name"], col["Total Mass"], col["Type"])),
                 )
         else:
             # Category-specific text emphasis.
@@ -1257,16 +1288,16 @@ def write_bom_sheet(
                     ]
                     next_color += 1
                 color = category_colors[row.category]
-                for c in (1, 2, 15):
+                for c in (col["Index"], col["Name"], col["Category"]):
                     ws.cell(r, c).font = Font(color=color, bold=True)
 
         if row.warnings:
-            ws.cell(r, 22).fill = PatternFill("solid", fgColor="FFF2CC")
-            ws.cell(r, 22).font = Font(color="9C6500", bold=True)
+            ws.cell(r, col['Warnings']).fill = PatternFill("solid", fgColor="FFF2CC")
+            ws.cell(r, col['Warnings']).font = Font(color="9C6500", bold=True)
 
         if md.thumbnail_path:
-            path_cell = ws.cell(r, 21)
-            path_cell.hyperlink = Path(md.thumbnail_path).as_uri()
+            path_cell = ws.cell(r, col['Thumbnail Path'])
+            path_cell.hyperlink = Path(md.thumbnail_path).resolve().as_uri()
             path_cell.style = "Hyperlink"
             if settings.thumbnails:
                 try:
@@ -1274,7 +1305,7 @@ def write_bom_sheet(
                     img.width = 96
                     img.height = 72
                     # Anchor over the Thumbnail Path cell; keep the path text too.
-                    ws.add_image(img, f"U{r}")
+                    ws.add_image(img, f"{get_column_letter(col['Thumbnail Path'])}{r}")
                     ws.row_dimensions[r].height = max(ws.row_dimensions[r].height or 15, 58)
                 except Exception:
                     # Path remains available even if Pillow/openpyxl image embedding fails.
@@ -1282,19 +1313,19 @@ def write_bom_sheet(
 
         # Highlight invalid mass cells.
         if mass_each is None:
-            ws.cell(r, 4).value = "Inf"
-            ws.cell(r, 4).fill = PatternFill("solid", fgColor="F4CCCC")
+            ws.cell(r, col['Mass']).value = "Inf"
+            ws.cell(r, col['Mass']).fill = PatternFill("solid", fgColor="F4CCCC")
         if mass_total is None:
-            ws.cell(r, 6).value = "Inf"
-            ws.cell(r, 6).fill = PatternFill("solid", fgColor="F4CCCC")
+            ws.cell(r, col['Total Mass']).value = "Inf"
+            ws.cell(r, col['Total Mass']).fill = PatternFill("solid", fgColor="F4CCCC")
 
     # Number formats.
     for row_idx in range(2, ws.max_row + 1):
-        ws.cell(row_idx, 4).number_format = "0.000000"
-        ws.cell(row_idx, 6).number_format = "0.000000"
-        ws.cell(row_idx, 5).number_format = "0"
-        ws.cell(row_idx, 11).number_format = "0"
-        ws.cell(row_idx, 12).number_format = "0"
+        ws.cell(row_idx, col['Mass']).number_format = "0.000000"
+        ws.cell(row_idx, col['Total Mass']).number_format = "0.000000"
+        ws.cell(row_idx, col['Qty']).number_format = "0"
+        ws.cell(row_idx, col['Depth']).number_format = "0"
+        ws.cell(row_idx, col['Qty in Top Assembly']).number_format = "0"
 
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
@@ -1335,9 +1366,10 @@ def write_bom_sheet(
         20: 22,
         21: 46,
         22: 42,
+        23: 24, 24: 42, 25: 42,
     }
     for idx, width in widths.items():
-        ws.column_dimensions[get_column_letter(idx)].width = width
+        ws.column_dimensions[get_column_letter(col[default_headers[idx - 1]])].width = width
 
     ws.row_dimensions[1].height = 34
 
@@ -1432,6 +1464,7 @@ def write_summary_sheet(
     root: Occurrence,
     report_unit: str,
     categories: collections.OrderedDict[str, list[str]],
+    summary_pie: bool = True,
 ) -> None:
     ws = wb.create_sheet("Summary", 0)
     ws["A1"] = APP_NAME
@@ -1480,38 +1513,36 @@ def write_summary_sheet(
         chart.width = 13
         ws.add_chart(chart, "D4")
 
-    cat_start = max(start + 3, 25)
-    ws.cell(cat_start, 1, "Leaf Part Category")
-    ws.cell(cat_start, 2, f"Mass [{report_unit}]")
-    ws.cell(cat_start, 1).font = ws.cell(cat_start, 2).font = Font(bold=True, color="FFFFFF")
-    ws.cell(cat_start, 1).fill = ws.cell(cat_start, 2).fill = PatternFill("solid", fgColor="70AD47")
-
-    cat_masses = leaf_category_masses(root)
-    valid_cat_rows = []
-    r = cat_start
-    for category in sorted(cat_masses, key=str.casefold):
-        r += 1
-        ws.cell(r, 1, category)
-        value_kg = cat_masses[category]
-        if math.isfinite(value_kg):
-            ws.cell(r, 2, kg_to_mass(value_kg, report_unit))
-            ws.cell(r, 2).number_format = "0.000000"
-            valid_cat_rows.append(r)
+    main = wb.create_sheet("Main Level Summary")
+    main.append(["Category / Main Level Model", f"Mass [{report_unit}]"])
+    totals = {}
+    def visit(node, inherited, main_model):
+        # Descendant classifications override inherited categories; count mass once.
+        category = node.category if node.category != "OTHER" else inherited
+        if node.is_part or not node.children:
+            label = category if category != "OTHER" else main_model
+            totals[label] = totals.get(label, 0.0) + node.mass_kg
         else:
-            ws.cell(r, 2, "Inf")
-
-    if valid_cat_rows:
-        bar = BarChart()
-        data = Reference(ws, min_col=2, min_row=min(valid_cat_rows), max_row=max(valid_cat_rows))
-        labels = Reference(ws, min_col=1, min_row=min(valid_cat_rows), max_row=max(valid_cat_rows))
-        bar.add_data(data, titles_from_data=False)
-        bar.set_categories(labels)
-        bar.title = "Leaf-Part Mass by Category"
-        bar.y_axis.title = f"Mass [{report_unit}]"
-        bar.x_axis.title = "Category"
-        bar.height = 8
-        bar.width = 13
-        ws.add_chart(bar, f"D{cat_start}")
+            for child in node.children:
+                visit(child, category, main_model)
+    for child in root.children:
+        visit(child, "OTHER", child.model)
+    for label, mass in sorted(totals.items()):
+        main.append([label, format_mass(mass, report_unit) if math.isfinite(mass) else "Inf"])
+    for cell in main[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = title_fill
+    main.column_dimensions["A"].width = 48
+    main.column_dimensions["B"].width = 22
+    main.freeze_panes = "A2"
+    if summary_pie and totals and all(math.isfinite(v) and v >= 0 for v in totals.values()) and sum(totals.values()) > 0:
+        chart = PieChart()
+        chart.add_data(Reference(main, min_col=2, min_row=2, max_row=main.max_row))
+        chart.set_categories(Reference(main, min_col=1, min_row=2, max_row=main.max_row))
+        chart.title = "Main Level Mass Distribution"
+        wb.create_chartsheet("Main Level Pie").add_chart(chart)
+    elif summary_pie:
+        main.cell(main.max_row + 2, 1, "Pie omitted: incomplete or nonpositive mass data")
 
     ws.column_dimensions["A"].width = 44
     ws.column_dimensions["B"].width = 20
@@ -1530,6 +1561,7 @@ def write_metadata_sheet(
         ("Version", APP_VERSION),
         ("Top Assembly", root.model),
         ("Report Unit", report_unit),
+        ("BOM Column Order", json.dumps(resolve_column_order(settings.column_order), ensure_ascii=False)),
         ("Mass Warning Threshold", settings.high_mass_warning),
         ("CREOSON Host", settings.host),
         ("CREOSON Port", settings.port),
@@ -1607,6 +1639,9 @@ def save_json_report(
             "qty_in_top_assembly": row.top_qty,
             "native_mass_unit": md.native_mass_unit,
             "material": md.material,
+            "density": md.density,
+            "density_source": md.density_source,
+            "descriptor": md.descriptor,
             "category": row.category,
             "owner": md.owner,
             "created_by": md.created_by,
@@ -1632,6 +1667,9 @@ def save_json_report(
                 "mass_unit": report_unit,
                 "mass": format_mass(occ.mass_kg, report_unit),
                 "thumbnail_path": md.thumbnail_path if md else None,
+                "material": md.material if md else None,
+                "density": md.density if md else None,
+                "descriptor": md.descriptor if md else None,
                 "owner": md.owner if md else None,
                 "created_by": md.created_by if md else None,
                 "last_modified_by": md.modified_by if md else None,
@@ -1666,7 +1704,7 @@ def save_workbook(
     default = wb.active
     wb.remove(default)
 
-    write_summary_sheet(wb, root, report_unit, settings.categories)
+    write_summary_sheet(wb, root, report_unit, settings.categories, settings.summary_pie)
     write_bom_sheet(
         wb,
         "BOM Hierarchy",
@@ -1706,6 +1744,9 @@ def ordered_categories(value: Any) -> collections.OrderedDict[str, list[str]]:
     if isinstance(value, dict):
         result = collections.OrderedDict()
         for name, patterns in value.items():
+            if isinstance(patterns, dict):
+                result[str(name).upper()] = patterns
+                continue
             if isinstance(patterns, str):
                 patterns = [patterns]
             result[str(name).upper()] = [str(x) for x in patterns]
@@ -1729,6 +1770,8 @@ def merge_settings(args: argparse.Namespace, config: dict[str, Any]) -> Settings
         merged_visio = dict(settings.visio)
         merged_visio.update(config["visio"])
         settings.visio = merged_visio
+
+    resolve_column_order(settings.column_order)
 
     # CLI overrides.
     for name in (
@@ -1773,6 +1816,10 @@ def merge_settings(args: argparse.Namespace, config: dict[str, Any]) -> Settings
         settings.visio["visible"] = True
     if getattr(args, "visio_no_images", False):
         settings.visio["include_images"] = False
+    if getattr(args, "visio_progid", None):
+        settings.visio["progid"] = args.visio_progid
+    if getattr(args, "visio_use_running", False):
+        settings.visio["use_running_instance"] = True
 
     if args.category:
         # CLI category entries replace config/default categories if provided.
@@ -1798,6 +1845,9 @@ def merge_settings(args: argparse.Namespace, config: dict[str, Any]) -> Settings
             "charts will therefore have no dedicated fastener bucket."
         )
 
+    if settings.descriptor_lookup.get("path") and args.config:
+        settings.descriptor_lookup["path"] = str((Path(args.config).resolve().parent / settings.descriptor_lookup["path"]).resolve())
+    settings.visio["descriptor_lookup"] = settings.descriptor_lookup
     settings.output = settings.output.resolve()
     settings.thumbnail_dir = settings.thumbnail_dir.resolve()
     visio_output = settings.visio.get("output")
@@ -1890,6 +1940,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--visio-no-images",
         action="store_true",
         help="Do not place exported Creo thumbnails in Visio nodes.",
+    )
+    p.add_argument(
+        "--visio-progid",
+        help="Override Visio COM ProgID, e.g. Visio.Application or Visio.InvisibleApp.",
+    )
+    p.add_argument(
+        "--visio-use-running",
+        action="store_true",
+        help="Try an already-running Visio instance before creating a new one.",
     )
     p.add_argument(
         "--debug",

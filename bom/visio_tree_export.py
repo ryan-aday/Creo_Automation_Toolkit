@@ -41,7 +41,7 @@ from typing import Any, Iterable, Optional, Sequence
 
 
 APP_NAME = "Creo High-Value Visio Feature Tree"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.2.0"
 
 
 DEFAULT_VISIO_CONFIG: dict[str, Any] = {
@@ -67,6 +67,9 @@ DEFAULT_VISIO_CONFIG: dict[str, Any] = {
     "page_margin_in": 0.6,
     "font_size_pt": 8.5,
     "root_label": True,
+    "progid": None,
+    "use_running_instance": False,
+    "prefer_invisible_app": True,
 }
 
 
@@ -78,7 +81,11 @@ class TreeNode:
     parent_path: str
     depth: int
     thumbnail_path: Optional[str] = None
+    material: Optional[str] = None
+    descriptor: Optional[str] = None
+    qty: int = 1
     high_value: bool = False
+    selection_priority: Optional[str] = None
     selection_reasons: list[str] = field(default_factory=list)
     matched_drawings: list[str] = field(default_factory=list)
     x: float = 0.0
@@ -208,6 +215,11 @@ def load_root_config(path: Optional[Path]) -> dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("Config JSON must contain an object at the top level.")
+    lookup = data.get("descriptor_lookup", {})
+    if lookup.get("path"):
+        lookup["path"] = str((path.resolve().parent / lookup["path"]).resolve())
+    if lookup:
+        data.setdefault("visio", {})["descriptor_lookup"] = lookup
     return data
 
 
@@ -240,6 +252,8 @@ def _rows_to_nodes(rows: Sequence[dict[str, Any]], top_assembly: str) -> dict[st
                 parent_path=parent_path(index),
                 depth=depth_from_path(index),
                 thumbnail_path=str(thumbnail) if thumbnail else None,
+                material=row.get("material"),
+                descriptor=row.get("descriptor"),
             )
     return nodes
 
@@ -266,6 +280,8 @@ def load_report_json(path: Path) -> tuple[str, dict[str, TreeNode], list[str], d
                 parent_path=str(item.get("parent_index", parent_path(index)) or ""),
                 depth=int(item.get("depth", depth_from_path(index))),
                 thumbnail_path=item.get("thumbnail_path"),
+                material=item.get("material"),
+                descriptor=item.get("descriptor"),
             )
         nodes.setdefault(
             "0",
@@ -307,6 +323,8 @@ def load_report_xlsx(path: Path) -> tuple[str, dict[str, TreeNode], list[str], d
                 "name": str(name),
                 "type": str(val(r, "Type", "PART")),
                 "thumbnail_path": val(r, "Thumbnail Path"),
+                "material": val(r, "Material"),
+                "descriptor": val(r, "Descriptor"),
             }
         )
 
@@ -380,23 +398,31 @@ def mark_high_value_nodes(
     drawing_files: Sequence[str],
     config: dict[str, Any],
 ) -> set[str]:
-    substrings = [s.upper() for s in config.get("high_value_substrings", []) if str(s).strip()]
+    raw = config.get("high_value_substrings", []) or []
+    if isinstance(raw, str):
+        raw = [raw]
+    substrings = list(dict.fromkeys(str(s).strip().upper() for s in raw if s is not None and str(s).strip()))
     match_mode = str(config.get("drawing_match_mode", "prefix_boundary"))
     drawing_enabled = bool(config.get("match_workspace_drawings", True))
+    drawings = [d for d in normalize_file_list(drawing_files) if re.search(r"\.drw(?:\.\d+)?$", d, re.I)]
     high_value_paths: set[str] = set()
-
     for node in nodes.values():
-        upper_name = node.name.upper()
-        for token in substrings:
-            if token in upper_name:
-                node.high_value = True
-                node.selection_reasons.append(f"config:{token}")
-        if drawing_enabled:
-            matches = [d for d in drawing_files if model_matches_drawing(node.name, d, match_mode)]
-            if matches:
-                node.high_value = True
-                node.matched_drawings.extend(matches)
-                node.selection_reasons.extend(f"drawing:{d}" for d in matches)
+        node.high_value = False
+        node.selection_priority = None
+        node.selection_reasons.clear()
+        node.matched_drawings.clear()
+        stem = strip_revision_extension(node.name).upper()
+        matches = [d for d in drawings if drawing_enabled and model_matches_drawing(node.name, d, match_mode)]
+        matches.sort(key=lambda d: (strip_revision_extension(d).upper() != stem, -len(strip_revision_extension(d)), d.casefold()))
+        tokens = [t for t in substrings if t in node.name.upper()]
+        if matches:
+            node.selection_priority = "DRAWING_EXACT" if strip_revision_extension(matches[0]).upper() == stem else "DRAWING_SUFFIX"
+            node.matched_drawings.extend(matches)
+            node.selection_reasons.extend(f"drawing:{d}" for d in matches)
+        elif tokens:
+            node.selection_priority = "REDLIST_SUBSTRING"
+        node.selection_reasons.extend(f"config:{t}" for t in tokens)
+        node.high_value = bool(matches or tokens)
         if node.high_value:
             high_value_paths.add(node.path)
     return high_value_paths
@@ -493,6 +519,13 @@ def build_tree_spec(
 ) -> TreeSpec:
     # Avoid mutating data if function is called more than once.
     nodes = {p: TreeNode(**asdict(n)) for p, n in all_nodes.items()}
+    from descriptor_lookup import load_descriptors, find_descriptor
+    from collections import Counter
+    entries = load_descriptors(config.get("descriptor_lookup", {}))
+    counts = Counter((n.parent_path, n.name.casefold()) for n in nodes.values())
+    for n in nodes.values():
+        n.qty = counts[n.parent_path, n.name.casefold()]
+        n.descriptor = find_descriptor(n.name, entries) or n.descriptor
     high = mark_high_value_nodes(nodes, drawing_files, config)
     selected = selected_with_ancestors(nodes, high, bool(config.get("include_ancestors", True)))
     if not high:
@@ -500,6 +533,8 @@ def build_tree_spec(
             "No high-value models were selected. Add visio.high_value_substrings "
             "or enable workspace drawing matching."
         )
+    config = dict(config)
+    config["node_height_in"] = max(1.25, float(config.get("node_height_in", 1.25)))
     page_w, page_h = layout_tree(selected, config)
     return TreeSpec(
         top_assembly=top_assembly,
@@ -544,6 +579,15 @@ def _image_data_uri(path: str) -> Optional[str]:
     except Exception:
         return None
     return f"data:{mime};base64,{data}"
+
+
+def node_lines(node):
+    lines = [node.path + f" | QTY (siblings): {node.qty}", node.name]
+    if not node.is_assembly:
+        lines.append("Material: " + str(node.material or "Unknown"))
+    if node.descriptor:
+        lines.append(str(node.descriptor))
+    return lines
 
 
 def write_svg_preview(spec: TreeSpec, path: Path) -> Path:
@@ -612,12 +656,10 @@ def write_svg_preview(spec: TreeSpec, path: Path) -> Path:
 
         font_size = float(spec.config.get("font_size_pt", 8.5)) * 96 / 72
         weight = "700" if node.high_value else "500"
-        lines.append(
-            f'<text x="{rect_x + node_w/2:.1f}" y="{y-5:.1f}" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="{font_size:.1f}" font-weight="{weight}" fill="#1F1F1F">{html.escape(node.path)}</text>'
-        )
-        lines.append(
-            f'<text x="{rect_x + node_w/2:.1f}" y="{y+12:.1f}" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="{font_size:.1f}" fill="#1F1F1F">{html.escape(node.name)}</text>'
-        )
+        labels = node_lines(node)
+        for i, label in enumerate(labels):
+            yy = y + (i - (len(labels)-1)/2) * (font_size+3)
+            lines.append(f'<text x="{rect_x+node_w/2:.1f}" y="{yy:.1f}" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="{font_size:.1f}" fill="#1F1F1F">{html.escape(label)}</text>')
 
     lines.append("</svg>")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -639,6 +681,196 @@ def _set_cell_result(shape: Any, cell: str, value: float) -> None:
         pass
 
 
+
+def _visio_progid_candidates(
+    preferred: Optional[str] = None,
+    *,
+    visible: bool = False,
+    prefer_invisible: bool = True,
+) -> list[str]:
+    """Return Visio COM ProgIDs in preferred activation order."""
+    candidates: list[str] = []
+    if preferred and str(preferred).strip():
+        candidates.append(str(preferred).strip())
+
+    if visible or not prefer_invisible:
+        candidates.extend([
+            "Visio.Application",
+            "Visio.Application.16",
+            "Visio.Application.15",
+            "Visio.Application.14",
+            "Visio.InvisibleApp",
+        ])
+    else:
+        candidates.extend([
+            "Visio.InvisibleApp",
+            "Visio.Application",
+            "Visio.Application.16",
+            "Visio.Application.15",
+            "Visio.Application.14",
+        ])
+    return list(dict.fromkeys(candidates))
+
+
+def _visio_registry_status(progids: Sequence[str]) -> dict[str, Optional[str]]:
+    """Return ProgID -> CLSID registrations visible through HKEY_CLASSES_ROOT."""
+    if os.name != "nt":
+        return {}
+    try:
+        import winreg
+    except Exception:
+        return {}
+
+    found: dict[str, Optional[str]] = {}
+    for progid in progids:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, progid) as key:
+                clsid = None
+                try:
+                    with winreg.OpenKey(key, "CLSID") as clsid_key:
+                        clsid = winreg.QueryValueEx(clsid_key, None)[0]
+                except OSError:
+                    pass
+                found[progid] = str(clsid) if clsid else None
+        except OSError:
+            pass
+    return found
+
+
+def _find_visio_executable() -> Optional[str]:
+    """Best-effort lookup of VISIO.EXE through Windows App Paths."""
+    if os.name != "nt":
+        return None
+    try:
+        import winreg
+    except Exception:
+        return None
+
+    subkey = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\VISIO.EXE"
+    roots = (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE)
+    views = [0]
+    if hasattr(winreg, "KEY_WOW64_64KEY"):
+        views.extend([winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY])
+
+    for root in roots:
+        for view in views:
+            try:
+                with winreg.OpenKey(root, subkey, 0, winreg.KEY_READ | view) as key:
+                    value = winreg.QueryValueEx(key, None)[0]
+                    if value:
+                        return str(value)
+            except OSError:
+                pass
+    return None
+
+
+def visio_com_diagnostics(
+    preferred: Optional[str] = None,
+    *,
+    visible: bool = False,
+    prefer_invisible: bool = True,
+) -> dict[str, Any]:
+    """Collect non-destructive Visio COM registration diagnostics."""
+    candidates = _visio_progid_candidates(
+        preferred,
+        visible=visible,
+        prefer_invisible=prefer_invisible,
+    )
+    return {
+        "platform": sys.platform,
+        "python_bits": 64 if sys.maxsize > 2**32 else 32,
+        "candidates": candidates,
+        "registered_progids": _visio_registry_status(candidates),
+        "visio_executable": _find_visio_executable(),
+    }
+
+
+def _format_visio_com_failure(
+    attempts: Sequence[tuple[str, str, str]],
+    diagnostics: dict[str, Any],
+) -> str:
+    registered = diagnostics.get("registered_progids") or {}
+    registered_text = (
+        ", ".join(f"{k} -> {v or '<no CLSID>'}" for k, v in registered.items())
+        if registered else "<none of the tried ProgIDs>"
+    )
+    attempt_text = "; ".join(
+        f"{mode}({progid}): {message}"
+        for mode, progid, message in attempts[-8:]
+    )
+    exe = diagnostics.get("visio_executable") or "<not found in App Paths>"
+
+    return (
+        "Microsoft Visio COM automation could not be started.\n"
+        f"Registered Visio ProgIDs visible to this Python process: {registered_text}\n"
+        f"VISIO.EXE registry path: {exe}\n"
+        f"Activation attempts: {attempt_text or '<none>'}\n\n"
+        "This normally means the full desktop Microsoft Visio application is "
+        "not installed/registered for COM, or its COM registration is damaged. "
+        "The Visio web app and Visio Viewer are not substitutes for the desktop "
+        "Automation server.\n\n"
+        "Quick checks:\n"
+        "  PowerShell: New-Object -ComObject Visio.Application\n"
+        "  Python: python -c \"import win32com.client; "
+        "print(win32com.client.Dispatch('Visio.Application').Version)\"\n\n"
+        "If desktop Visio is installed but those checks fail, close Visio and "
+        "run VISIO.EXE /r (or /s for silent registration), then retry."
+    )
+
+
+def _create_visio_application(
+    win32_client: Any,
+    *,
+    preferred: Optional[str] = None,
+    visible: bool = False,
+    use_running_instance: bool = False,
+    prefer_invisible: bool = True,
+) -> tuple[Any, bool, str]:
+    """
+    Start or attach to Visio and return (app, owns_app, progid).
+
+    owns_app is False only if the exporter attached to a user-owned running
+    Visio instance, so the exporter will not Quit() that instance afterward.
+    """
+    candidates = _visio_progid_candidates(
+        preferred,
+        visible=visible,
+        prefer_invisible=prefer_invisible,
+    )
+    attempts: list[tuple[str, str, str]] = []
+
+    if use_running_instance:
+        for progid in [p for p in candidates if "InvisibleApp" not in p]:
+            try:
+                app = win32_client.GetActiveObject(progid)
+                return app, False, progid
+            except Exception as exc:
+                attempts.append(("GetActiveObject", progid, str(exc)))
+
+    for progid in candidates:
+        try:
+            app = win32_client.DispatchEx(progid)
+            return app, True, progid
+        except Exception as exc:
+            attempts.append(("DispatchEx", progid, str(exc)))
+
+    # Compatibility fallback for installations where Dispatch works but
+    # DispatchEx does not.
+    for progid in candidates:
+        try:
+            app = win32_client.Dispatch(progid)
+            return app, False, progid
+        except Exception as exc:
+            attempts.append(("Dispatch", progid, str(exc)))
+
+    diagnostics = visio_com_diagnostics(
+        preferred,
+        visible=visible,
+        prefer_invisible=prefer_invisible,
+    )
+    raise RuntimeError(_format_visio_com_failure(attempts, diagnostics))
+
+
 def write_visio_com(spec: TreeSpec, output: Path, visible: bool = False) -> Path:
     """Create an editable VSDX using installed Microsoft Visio via COM."""
     if os.name != "nt":
@@ -652,9 +884,21 @@ def write_visio_com(spec: TreeSpec, output: Path, visible: bool = False) -> Path
     output.parent.mkdir(parents=True, exist_ok=True)
     app = None
     doc = None
+    owns_app = False
+    activated_progid = None
     try:
-        app = win32com.client.DispatchEx("Visio.Application")
-        app.Visible = bool(visible)
+        app, owns_app, activated_progid = _create_visio_application(
+            win32com.client,
+            preferred=spec.config.get("progid"),
+            visible=bool(visible),
+            use_running_instance=bool(spec.config.get("use_running_instance", False)),
+            prefer_invisible=bool(spec.config.get("prefer_invisible_app", True)),
+        )
+        try:
+            app.Visible = bool(visible)
+        except Exception:
+            pass
+        print(f"[INFO] Visio COM activated with {activated_progid}")
         doc = app.Documents.Add("")
         page = doc.Pages.Item(1)
         try:
@@ -692,7 +936,7 @@ def write_visio_com(spec: TreeSpec, output: Path, visible: bool = False) -> Path
                 rect_center_x + node.width / 2,
                 cy + node.height / 2,
             )
-            shape.Text = f"{node.path}\n{node.name}"
+            shape.Text = "\n".join(node_lines(node))
             _set_cell_formula(shape, "Char.Size", f"{font_size} pt")
             _set_cell_formula(shape, "Para.HorzAlign", "1")
             _set_cell_formula(shape, "VerticalAlign", "1")
@@ -755,7 +999,7 @@ def write_visio_com(spec: TreeSpec, output: Path, visible: bool = False) -> Path
                 doc.Close()
             except Exception:
                 pass
-        if app is not None:
+        if app is not None and owns_app:
             try:
                 app.Quit()
             except Exception:
@@ -777,11 +1021,12 @@ def export_feature_tree(
     drawings = normalize_file_list(drawing_files if drawing_files is not None else report_drawings)
     if discover_drawings or (visio_cfg.get("match_workspace_drawings") and not drawings):
         try:
-            drawings = discover_workspace_drawings(
+            live_drawings = discover_workspace_drawings(
                 host=host,
                 port=port,
                 patterns=visio_cfg.get("drawing_patterns", ["*.drw"]),
             )
+            drawings = normalize_file_list(live_drawings)
         except Exception as exc:
             print(f"[WARNING] Workspace drawing discovery failed: {exc}")
 
@@ -799,7 +1044,23 @@ def export_feature_tree(
     if bool(visio_cfg.get("create_svg_preview", True)):
         result["svg"] = write_svg_preview(spec, output.with_suffix(".svg"))
     if not preview_only:
-        result["vsdx"] = write_visio_com(spec, output, visible=bool(visio_cfg.get("visible", False)))
+        try:
+            result["vsdx"] = write_visio_com(
+                spec,
+                output,
+                visible=bool(visio_cfg.get("visible", False)),
+            )
+        except Exception as exc:
+            extras = []
+            if result.get("svg"):
+                extras.append(f"SVG preview: {result['svg']}")
+            if result.get("spec"):
+                extras.append(f"tree spec: {result['spec']}")
+            suffix = (
+                "\nNon-COM diagnostic outputs were still created: " + "; ".join(extras)
+                if extras else ""
+            )
+            raise RuntimeError(f"{exc}{suffix}") from exc
     return result
 
 
@@ -808,7 +1069,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Create a high-value Creo feature-tree diagram in Microsoft Visio.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("report", type=Path, help="Mass-report JSON sidecar or XLSX workbook.")
+    p.add_argument(
+        "report",
+        type=Path,
+        nargs="?",
+        help="Mass-report JSON sidecar or XLSX workbook. Not required with --diagnose-com.",
+    )
     p.add_argument("--config", type=Path, help="Shared report config JSON containing a visio section.")
     p.add_argument("--output", type=Path, help="Destination .vsdx file.")
     p.add_argument("--high-value", action="append", default=[], help="Additional high-value model-name substring. Repeat as needed.")
@@ -818,12 +1084,40 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--preview-only", action="store_true", help="Write tree-spec/SVG only; do not start Visio.")
     p.add_argument("--visible", action="store_true", help="Show Visio while generating the diagram.")
     p.add_argument("--no-images", action="store_true", help="Do not place report thumbnails in the diagram.")
+    p.add_argument(
+        "--visio-progid",
+        help="Override Visio COM ProgID, e.g. Visio.Application or Visio.InvisibleApp.",
+    )
+    p.add_argument(
+        "--use-running-visio",
+        action="store_true",
+        help="Try an already-running Visio instance before creating a new one.",
+    )
+    p.add_argument(
+        "--diagnose-com",
+        action="store_true",
+        help="Print Visio COM registration diagnostics and exit.",
+    )
     return p
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.diagnose_com:
+            print(json.dumps(
+                visio_com_diagnostics(
+                    args.visio_progid,
+                    visible=bool(args.visible),
+                    prefer_invisible=not bool(args.visible),
+                ),
+                indent=2,
+            ))
+            return 0
+
+        if args.report is None:
+            raise ValueError("A report JSON/XLSX path is required unless --diagnose-com is used.")
+
         root_cfg = load_root_config(args.config)
         visio_cfg = merge_visio_config(root_cfg)
         if args.high_value:
@@ -832,6 +1126,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             visio_cfg["visible"] = True
         if args.no_images:
             visio_cfg["include_images"] = False
+        if args.visio_progid:
+            visio_cfg["progid"] = args.visio_progid
+        if args.use_running_visio:
+            visio_cfg["use_running_instance"] = True
         # export_feature_tree accepts the shared root config; inject the updated nested config.
         cfg = dict(root_cfg)
         cfg["visio"] = visio_cfg

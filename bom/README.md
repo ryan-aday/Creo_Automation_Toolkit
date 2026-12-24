@@ -817,3 +817,87 @@ run is considered successful.
 file. `harness_mass_report.py` remains backward-compatible with the original
 flat `harness_config.json`, but it can also read the nested `harness` object from
 the shared config.
+
+
+## Visio COM troubleshooting (`Invalid class string`)
+
+If native `.vsdx` generation reports:
+
+```text
+(-2147221005, 'Invalid class string')
+```
+
+Windows failed while resolving a Microsoft Visio COM Automation class. This is
+separate from the Creo hierarchy, high-value selection, and tree-layout logic.
+
+Version 4.1 tries `Visio.InvisibleApp`, `Visio.Application`, versioned
+application ProgIDs, and a `Dispatch()` fallback. It also reports the Visio
+ProgIDs/CLSIDs that Windows exposes to the current Python process.
+
+Run:
+
+```powershell
+python .\visio_tree_export.py --diagnose-com
+```
+
+Also test the Windows registration directly:
+
+```powershell
+New-Object -ComObject Visio.Application
+```
+
+or:
+
+```powershell
+python -c "import win32com.client; print(win32com.client.Dispatch('Visio.Application').Version)"
+```
+
+If those fail, verify that the full desktop Microsoft Visio application is
+installed. Visio for the web and Visio Viewer do not provide the desktop
+Automation server.
+
+If desktop Visio is installed but the class is not registered, close Visio and
+run the installed `VISIO.EXE` with `/r` to register Visio or `/s` for silent
+registration, then retry.
+
+A specific ProgID can be forced with:
+
+```powershell
+python .\visio_tree_export.py .\MAIN_ASSEMBLY_mass_report.json `
+  --config .\config.json `
+  --visio-progid Visio.InvisibleApp
+```
+
+The integrated report accepts:
+
+```powershell
+python .\creo_assembly_mass_report.py `
+  --assembly MAIN_ASSEMBLY.asm `
+  --visio `
+  --visio-progid Visio.InvisibleApp
+```
+
+Use `--use-running-visio` in the standalone exporter or
+`--visio-use-running` in the integrated report to try an existing Visio
+instance first.
+
+The SVG preview and `.tree.json` are generated before native COM export, so
+they remain available even if native `.vsdx` creation fails.
+
+## v5 additions
+
+Categories accept legacy filename lists, `index:0.2` entries, or objects with `filename_substrings` and `index_prefixes`. Prefixes match whole path segments, including the branch itself. First matching category wins. The Main Level Summary allocates each branch to its first classified ancestor, with remaining mass assigned to its direct top-level model; no double counting. The optional `summary_pie` setting creates a native Excel chartsheet; incomplete data suppresses the pie. Density is the native Creo mass-properties density when returned, not a converted SI value; missing values remain blank. Material is retained. Descriptor lookup uses an optional Excel file, header names and longest matching substring (ties combined); paths are relative to config. Visio retains one node per occurrence and displays total identical siblings as QTY, not a multiplier for each node. Older JSON may lack material. Windows COM and live Creo require local validation.
+
+## v5.1: BOM column ordering and index priority
+
+Set `column_order` in the shared JSON configuration to a list of exact BOM header names (see config.example.json for all 25). The listed columns appear first, in that order, in both BOM Hierarchy and Unique Rollup. Unlisted columns are appended in their original order; none are deleted. An empty list preserves the original order. Unknown or repeated headers raise a configuration error. Formatting, widths, hyperlinks and thumbnail anchors follow the header. Other worksheets and JSON schema are unchanged.
+
+Index rules take priority over filename rules globally. Exact matches and deepest matching index prefixes win, with configuration order breaking ties. Trailing dots are accepted; `2.3` does not match `0.1.2.3`. The Main Level Summary counts terminal occurrence masses once and allows more specific descendant classifications to override inherited categories. Fasteners within index-classified branches inherit those classifications unless a more specific index rule applies.
+
+Offline checks: `python -m unittest discover -s tests -v`. Live Creo and Visio are not required for these tests.
+
+## Desktop GUI (v5.2 launcher)
+Run `python report_gui.py` after installing requirements. Tkinter is included with standard Windows Python. Load or save a shared configuration, edit dedicated tabs, and select a workflow on Run. Advanced JSON preserves additional settings; dedicated tabs take precedence. Categories and harness rules are edited as JSON. Output override is XLSX for mass report, VSDX for Visio, JSON for harness. The launcher uses a temporary config in the selected configuration directory (which must be writable), preserving relative paths, and runs subprocesses from that directory. The harness workbook update is optional; back up the workbook first. Cancellation may leave partial output or external applications open. GUI and live Creo/Visio were not tested on Windows; command construction and syntax were checked offline.
+
+## v5.3 Visio selection
+Drawing matches take priority over redlist matches, but either selects the occurrence. Use `visio.high_value_substrings` for broad literal substrings such as `1381`; whitespace is stripped and case ignored. The tree JSON includes `selection_priority` and all matching reasons. Keep `drawing_match_mode` set to `prefix_boundary` to reject false drawing prefixes. Use `--discover-drawings` to refresh the saved drawing inventory; otherwise the report snapshot is used when available.

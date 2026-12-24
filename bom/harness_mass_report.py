@@ -288,10 +288,6 @@ def load_config(path: Optional[Path]) -> Config:
     if path is None:
         return cfg
     data = json.loads(path.read_text(encoding="utf-8"))
-    # A shared report config may place harness settings under a nested
-    # ``harness`` object. Flat legacy harness configs remain supported.
-    if isinstance(data.get("harness"), dict):
-        data = data["harness"]
     for key in (
         "harness_tokens",
         "density_mode",
