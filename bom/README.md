@@ -3,9 +3,9 @@
 A console-first Python reporting tool for **PTC Creo Parametric** using
 **creopyson + CREOSON**. It converts the live assembly BOM into a structured,
 hierarchy-aware Excel workbook with mass, material, ownership, creator/modifier
-metadata, warning flags, optional thumbnails, and summary charts.
+metadata, revision, warning flags, optional thumbnails, and category summary charts.
 
-## What this version changes
+## Overview (v5.4)
 
 The central design rule is that de-duplication is **parent-local**, not global.
 
@@ -20,13 +20,17 @@ name and lists all occurrence paths and parent assemblies.
 ## Main workbook sheets
 
 - **Summary**
-  - Derived top-level assembly mass.
-  - Pie chart of top-level mass, with leaf fasteners removed from the
-    subassembly buckets and shown as a separate fastener bucket.
-  - Bar chart of leaf-part mass by filename category.
+  - Derived overall assembly mass and top assembly revision, for reconciliation.
+  - No top-level component mass breakdown.
+- **Categories**
+  - Mass allocated to configured categories, in configuration order.
+  - Unclassified components are assigned to OTHER.
+  - Each terminal occurrence contributes once; assembly subtotals are not counted again.
+- **Categories Pie** (optional native Excel chart sheet)
+  - Uses the Categories worksheet only; omitted when the category data are incomplete or invalid for a pie.
 - **BOM Hierarchy**
   - Index / combined occurrence indices.
-  - Model name.
+  - Cleaned model name and revision.
   - Mass units.
   - Individual mass.
   - Quantity under the same immediate parent occurrence.
@@ -37,7 +41,7 @@ name and lists all occurrence paths and parent assemblies.
   - Quantity in the full top-level assembly.
   - Native mass unit.
   - Material.
-  - Filename category.
+  - Category (index or filename classification, including inherited category).
   - Owner.
   - Creator / last modifier.
   - Windchill created/modified timestamps where exposed.
@@ -190,9 +194,10 @@ python .\creo_assembly_mass_report.py `
   --thumbnail-view ISOMETRIC
 ```
 
-## Custom filename categories
+## Custom categories
 
-The first matching category wins.
+Index rules take priority globally. The longest matching whole-segment index prefix wins;
+for filename-only matches, configuration order determines priority.
 
 For example:
 
@@ -203,9 +208,10 @@ python .\creo_assembly_mass_report.py `
   --category "HARNESS=HARNESS,WIRE"
 ```
 
-The `FASTENER` category has special handling in the summary pie chart: leaf
-fastener mass is removed from core-subassembly buckets and added once as its own
-bucket.
+FASTENER is an ordinary configured category in v5.4. Each occurrence contributes to
+exactly one category. Index rules can override filename-based FASTENER classification.
+Unclassified descendants inherit a classified parent category; descendants with their
+own matching rule use that rule. Completely unmatched branches go to OTHER.
 
 If you define categories from the command line, those entries replace the
 default category set.
@@ -886,13 +892,13 @@ they remain available even if native `.vsdx` creation fails.
 
 ## v5 additions
 
-Categories accept legacy filename lists, `index:0.2` entries, or objects with `filename_substrings` and `index_prefixes`. Prefixes match whole path segments, including the branch itself. First matching category wins. The Main Level Summary allocates each branch to its first classified ancestor, with remaining mass assigned to its direct top-level model; no double counting. The optional `summary_pie` setting creates a native Excel chartsheet; incomplete data suppresses the pie. Density is the native Creo mass-properties density when returned, not a converted SI value; missing values remain blank. Material is retained. Descriptor lookup uses an optional Excel file, header names and longest matching substring (ties combined); paths are relative to config. Visio retains one node per occurrence and displays total identical siblings as QTY, not a multiplier for each node. Older JSON may lack material. Windows COM and live Creo require local validation.
+Categories accept legacy filename lists, `index:0.2` entries, or objects with `filename_substrings` and `index_prefixes`. Prefixes match whole path segments, including the branch itself. For current category rules and chart behavior, see v5.4 below. Density is the native Creo mass-properties density when returned, not a converted SI value; missing values remain blank. Material is retained. Descriptor lookup uses an optional Excel file, header names and longest matching substring (ties combined); paths are relative to config. Visio retains one node per occurrence and displays total identical siblings as QTY, not a multiplier for each node. Older JSON may lack material. Windows COM and live Creo require local validation.
 
 ## v5.1: BOM column ordering and index priority
 
-Set `column_order` in the shared JSON configuration to a list of exact BOM header names (see config.example.json for all 25). The listed columns appear first, in that order, in both BOM Hierarchy and Unique Rollup. Unlisted columns are appended in their original order; none are deleted. An empty list preserves the original order. Unknown or repeated headers raise a configuration error. Formatting, widths, hyperlinks and thumbnail anchors follow the header. Other worksheets and JSON schema are unchanged.
+Set `column_order` in the shared JSON configuration to a list of exact BOM header names (see config.example.json for all 26). The listed columns appear first, in that order, in both BOM Hierarchy and Unique Rollup. Unlisted columns are appended in their original order; none are deleted. An empty list preserves the original order. Unknown or repeated headers raise a configuration error. Formatting, widths, hyperlinks and thumbnail anchors follow the header. Other worksheet column layouts are independent of BOM column ordering.
 
-Index rules take priority over filename rules globally. Exact matches and deepest matching index prefixes win, with configuration order breaking ties. Trailing dots are accepted; `2.3` does not match `0.1.2.3`. The Main Level Summary counts terminal occurrence masses once and allows more specific descendant classifications to override inherited categories. Fasteners within index-classified branches inherit those classifications unless a more specific index rule applies.
+Index rules take priority over filename rules globally. Exact matches and deepest matching index prefixes win, with configuration order breaking ties. Trailing dots are accepted; `2.3` does not match `0.1.2.3`. The Categories summary counts terminal occurrence masses once and allows more specific descendant classifications to override inherited categories. Fasteners within index-classified branches inherit those classifications unless a more specific index rule applies.
 
 Offline checks: `python -m unittest discover -s tests -v`. Live Creo and Visio are not required for these tests.
 
@@ -901,3 +907,51 @@ Run `python report_gui.py` after installing requirements. Tkinter is included wi
 
 ## v5.3 Visio selection
 Drawing matches take priority over redlist matches, but either selects the occurrence. Use `visio.high_value_substrings` for broad literal substrings such as `1381`; whitespace is stripped and case ignored. The tree JSON includes `selection_priority` and all matching reasons. Keep `drawing_match_mode` set to `prefix_boundary` to reject false drawing prefixes. Use `--discover-drawings` to refresh the saved drawing inventory; otherwise the report snapshot is used when available.
+
+
+## v5.4 — Categories, revision, filename cleanup
+
+- The former top-level mass breakdown and Main Level Summary / Main Level Pie are
+  removed. The `Summary` worksheet retains the total derived assembly mass and the
+  top assembly revision. `Categories` lists category totals, including zero-mass
+  configured categories and OTHER. `Categories Pie` is a native Excel chart sheet
+  when `summary_pie` is true and the category masses are complete, finite,
+  nonnegative, and sum to a positive value.
+- Index matching remains anchored at the beginning and respects dot-delimited
+  segments. For example, `0.2` matches `0.2.1`, not `0.20` or `0.1.0.2`.
+  More specific index rules override broader ones. Index matches override filename
+  matches. Without a direct match, a child inherits its parent's category.
+  Uncategorized mass is never broken out by top-level model name.
+- Both BOM worksheets have a text **Revision** column. The new example config places
+  it immediately after Name. When using an older config, add "Revision" to
+  `column_order` where desired; otherwise it is automatically appended.
+  Revision values are taken from the first nonempty configured model parameter.
+  Default priority is `PTC_WM_REVISION`, `REVISION`, `REV`.
+  Set `"revision_parameters": ["YOUR_REVISION_PARAM", "PTC_WM_REVISION"]`
+  in your own config, use the GUI's revision-parameter field, or repeat the
+  `--revision-parameter` flag. An unavailable revision is blank (JSON null);
+  a numbered Creo disk save suffix such as .prt.12 is not a Windchill revision.
+  The parameter must be accessible to Creo / CREOSON in your environment.
+- Complete angle-bracket annotations are removed from reported model names.
+  For example, `13810552VLT-001<GENERIC>.PRT` becomes
+  `13810552VLT-001.PRT`; multiple annotations are removed. The model extension
+  and other characters are retained. Cleanup also applies to parent names,
+  hierarchy paths, drawing/descriptor/category matching and Visio labels.
+  The original model references are retained internally for live Creo calls
+  and grouping; two distinct original model references are not forcibly merged
+  merely because their cleaned report names are identical.
+- The JSON sidecar retains its existing schema identifier with additive
+  `revision`, `top_assembly_revision`, and `category_masses` fields. JSON
+  category totals use `report_mass_unit`; unresolved category mass is null
+  (shown as Inf in Excel). Standalone Visio consumes both older and new reports,
+  displays revisions when available, and retains the index-link repair from
+  v1.2.1. Harness reports also carry the revision where available.
+- Extract the entire archive together: the three reporting scripts now import
+  the small shared helper `model_names.py`. Do not replace only a single .py
+  file without copying the helper. Keep your existing configuration or merge
+  the new settings into it. To run the GUI, launch `python report_gui.py`.
+- Regression tests: `python -m unittest discover -s tests -v`. Tests include
+  category mass reconciliation, prefix priority, name cleanup, revision
+  propagation, Excel chartsheet round trips, JSON/XLSX Visio ingestion and
+  layout after inconsistent parent links. Live Creo / Windchill and Windows
+  Visio COM were not tested in the offline environment.

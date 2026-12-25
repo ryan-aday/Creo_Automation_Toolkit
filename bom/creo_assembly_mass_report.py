@@ -39,6 +39,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence
 
+from model_names import clean_model_name
+
 try:
     import creopyson
 except ImportError as exc:
@@ -48,7 +50,7 @@ except ImportError as exc:
 
 try:
     from openpyxl import Workbook
-    from openpyxl.chart import BarChart, PieChart, Reference
+    from openpyxl.chart import PieChart, Reference
     from openpyxl.drawing.image import Image as XLImage
     from openpyxl.formatting.rule import CellIsRule
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -68,7 +70,7 @@ except ImportError as exc:
 
 
 APP_NAME = "Creo Assembly Mass Report"
-APP_VERSION = "5.1.0"
+APP_VERSION = "5.4.0"
 
 DEFAULT_OWNER_PARAMETERS = [
     "OWNER",
@@ -94,6 +96,7 @@ DEFAULT_MODIFIED_ON_PARAMETERS = [
     "PTC_WM_MODIFIED_ON",
     "MODIFIED_ON",
 ]
+DEFAULT_REVISION_PARAMETERS = ["PTC_WM_REVISION", "REVISION", "REV"]
 DEFAULT_THUMBNAIL_VIEWS = [
     "ISO",
     "ISOMETRIC",
@@ -159,6 +162,7 @@ class ModelMetadata:
     thumbnail_path: Optional[str] = None
     parameters: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    revision: Optional[str] = None
 
 
 @dataclass
@@ -174,6 +178,7 @@ class Occurrence:
     model_type: str = "PART"
     mass_kg: float = math.inf
     category: str = "OTHER"
+    revision: Optional[str] = None
 
     @property
     def is_assembly(self) -> bool:
@@ -238,6 +243,9 @@ class Settings:
     modified_on_parameters: list[str] = field(
         default_factory=lambda: list(DEFAULT_MODIFIED_ON_PARAMETERS)
     )
+    revision_parameters: list[str] = field(
+        default_factory=lambda: list(DEFAULT_REVISION_PARAMETERS)
+    )
     categories: collections.OrderedDict[str, list[str]] = field(
         default_factory=lambda: collections.OrderedDict(
             [
@@ -295,8 +303,8 @@ def normalize_model_name(value: Any) -> str:
 
 
 def model_type_from_name(model: str, has_children: bool = False) -> str:
-    lower = model.lower()
-    if lower.endswith(".asm") or has_children:
+    lower = clean_model_name(model).lower()
+    if re.search(r"\.asm(?:\.\d+)?$", lower) or has_children:
         return "ASSEMBLY"
     return "PART"
 
@@ -416,7 +424,7 @@ def find_first_parameter(
     param_map: dict[str, Any], priorities: Sequence[str]
 ) -> tuple[Optional[str], Optional[str]]:
     for name in priorities:
-        key = name.upper()
+        key = name.strip().upper()
         if key in param_map:
             value = param_map[key]
             if value is not None and str(value).strip():
@@ -483,7 +491,7 @@ def report_unit_supported(unit: Optional[str]) -> bool:
 def classify_model(model, categories, index=""):
     """Index rules win globally; deepest prefix wins; config order breaks ties."""
     index = str(index).strip().rstrip(".")
-    model = str(model).upper()
+    model = clean_model_name(model).upper()
     matches = []
     names_matched = []
     for order, (category, rules) in enumerate(categories.items()):
@@ -609,19 +617,19 @@ class CreoAdapter:
                 files = self.client.creo_list_files() or []
                 for item in files:
                     name = item if isinstance(item, str) else (item.get("file") if isinstance(item, dict) else None)
-                    if name and re.search(r"\.drw(?:\.\d+)?$", str(name), flags=re.IGNORECASE):
+                    if name and re.search(r"\.drw(?:\.\d+)?$", clean_model_name(name), flags=re.IGNORECASE):
                         found.append(name)
             except Exception:
                 pass
         names: list[str] = []
         for item in found:
             if isinstance(item, str):
-                names.append(Path(item).name)
+                names.append(clean_model_name(Path(item).name))
             elif isinstance(item, dict):
                 for key in ("file", "filename", "name", "number"):
                     value = item.get(key)
                     if isinstance(value, str) and value.strip():
-                        names.append(Path(value).name)
+                        names.append(clean_model_name(Path(value).name))
                         break
         return sorted(set(names), key=str.casefold)
 
@@ -641,6 +649,7 @@ def load_model_metadata(
             + settings.modifier_parameters
             + settings.created_on_parameters
             + settings.modified_on_parameters
+            + settings.revision_parameters
         )
     )
 
@@ -649,7 +658,7 @@ def load_model_metadata(
     for model in tqdm(models, desc="Reading Creo model data", unit="model"):
         model_type = model_type_from_name(model)
         md = ModelMetadata(model=model, model_type=model_type)
-        md.descriptor = find_descriptor(model, descriptors)
+        md.descriptor = find_descriptor(clean_model_name(model), descriptors)
 
         # Mass unit is useful for both part records and report-unit inference.
         try:
@@ -736,6 +745,8 @@ def load_model_metadata(
         md.modified_on, _ = find_first_parameter(
             md.parameters, settings.modified_on_parameters
         )
+
+        md.revision, _ = find_first_parameter(md.parameters, settings.revision_parameters)
 
         if not md.owner:
             md.warnings.append("OWNER_NOT_FOUND")
@@ -875,11 +886,18 @@ def assign_occurrence_properties(
     metadata: dict[str, ModelMetadata],
     categories: collections.OrderedDict[str, list[str]],
 ) -> None:
-    for occ in iter_occurrences(root, include_root=False):
-        occ.category = classify_model(occ.model, categories, occ.path)
-        if occ.is_part:
-            md = metadata[occ.model]
-            occ.mass_kg = mass_to_kg(md.native_mass, md.native_mass_unit)
+    def classify_branch(parent: Occurrence, inherited: str = "OTHER") -> None:
+        for occ in parent.children:
+            matched = classify_model(occ.model, categories, occ.path)
+            occ.category = matched if matched != "OTHER" else inherited
+            if occ.is_part:
+                md = metadata[occ.model]
+                occ.mass_kg = mass_to_kg(md.native_mass, md.native_mass_unit)
+            classify_branch(occ, occ.category)
+
+    classify_branch(root)
+    if root.model in metadata:
+        root.revision = metadata[root.model].revision
 
     def derive(occ: Occurrence) -> float:
         if occ.is_part:
@@ -895,20 +913,6 @@ def assign_occurrence_properties(
         return total
 
     derive(root)
-
-
-def mass_excluding_category_kg(occ: Occurrence, excluded: str) -> float:
-    if occ.is_part:
-        if occ.category.upper() == excluded.upper():
-            return 0.0
-        return occ.mass_kg
-    total = 0.0
-    for child in occ.children:
-        value = mass_excluding_category_kg(child, excluded)
-        if not math.isfinite(value):
-            return math.inf
-        total += value
-    return total
 
 
 def add_occurrence_warning_indices(
@@ -970,14 +974,14 @@ def group_hierarchy_rows(
         if len(masses) > 1 and not equal_mass:
             row_warnings.append("OCCURRENCE_MASS_VARIES")
 
-        assembly_path = " > ".join(first.hierarchy_models[:-1])
+        assembly_path = " > ".join(map(clean_model_name, first.hierarchy_models[:-1]))
 
         rows.append(
             GroupRow(
                 indices=[o.path for o in occurrences],
                 model=model,
                 model_type=first.model_type,
-                immediate_assembly=first.parent_model,
+                immediate_assembly=clean_model_name(first.parent_model),
                 immediate_assembly_index=parent_path,
                 assembly_path=assembly_path,
                 depth=first.depth,
@@ -1025,7 +1029,7 @@ def group_unique_rows(
         each = masses[0] if len(masses) == 1 or equal_mass else math.inf
         total = sum(masses) if finite else math.inf
         parents = sorted(
-            {o.parent_model for o in occurrences if o.parent_model},
+            {clean_model_name(o.parent_model) for o in occurrences if o.parent_model},
             key=str.casefold,
         )
         parent_paths = sorted(
@@ -1045,7 +1049,7 @@ def group_unique_rows(
                 immediate_assembly_index="; ".join(parent_paths),
                 assembly_path="; ".join(
                     sorted(
-                        {" > ".join(o.hierarchy_models[:-1]) for o in occurrences},
+                        {" > ".join(map(clean_model_name, o.hierarchy_models[:-1])) for o in occurrences},
                         key=str.casefold,
                     )
                 ),
@@ -1186,7 +1190,7 @@ def warnings_text(codes: Sequence[str]) -> str:
     return "; ".join(sorted(set(codes)))
 
 
-BOM_COLUMNS = ['Index', 'Name', 'Mass Units', 'Mass', 'Qty', 'Total Mass', 'Type', 'Immediate Assembly', 'Immediate Assembly Index', 'Assembly Path', 'Depth', 'Qty in Top Assembly', 'Native Mass Units', 'Material', 'Category', 'Owner', 'Created By', 'Last Modified By', 'Created On', 'Modified On', 'Thumbnail Path', 'Warnings', 'Density (native mass/length³)', 'Density Source', 'Descriptor']
+BOM_COLUMNS = ['Index', 'Name', 'Revision', 'Mass Units', 'Mass', 'Qty', 'Total Mass', 'Type', 'Immediate Assembly', 'Immediate Assembly Index', 'Assembly Path', 'Depth', 'Qty in Top Assembly', 'Native Mass Units', 'Material', 'Category', 'Owner', 'Created By', 'Last Modified By', 'Created On', 'Modified On', 'Thumbnail Path', 'Warnings', 'Density (native mass/length³)', 'Density Source', 'Descriptor']
 
 def resolve_column_order(order):
     """Listed columns first; append omitted columns in default order."""
@@ -1234,7 +1238,8 @@ def write_bom_sheet(
 
         excel_row = [
             "\n".join(row.indices),
-            row.model,
+            clean_model_name(row.model),
+            md.revision,
             report_unit,
             mass_each,
             row.qty,
@@ -1343,31 +1348,10 @@ def write_bom_sheet(
         )
         ws.add_table(tab)
 
-    widths = {
-        1: 22,
-        2: 32,
-        3: 12,
-        4: 14,
-        5: 8,
-        6: 14,
-        7: 12,
-        8: 30,
-        9: 24,
-        10: 46,
-        11: 8,
-        12: 16,
-        13: 18,
-        14: 28,
-        15: 18,
-        16: 24,
-        17: 26,
-        18: 26,
-        19: 22,
-        20: 22,
-        21: 46,
-        22: 42,
-        23: 24, 24: 42, 25: 42,
-    }
+    widths = dict(enumerate([
+        22, 32, 14, 12, 14, 8, 14, 12, 30, 24, 46, 8, 16,
+        18, 28, 18, 24, 26, 26, 22, 22, 46, 42, 24, 42, 42,
+    ], start=1))
     for idx, width in widths.items():
         ws.column_dimensions[get_column_letter(col[default_headers[idx - 1]])].width = width
 
@@ -1391,7 +1375,7 @@ def write_warnings_sheet(wb: Workbook, warnings: Sequence[WarningRecord]) -> Non
             natural_path_key(w.index or "0"),
         ),
     ):
-        ws.append([wrn.severity, wrn.code, wrn.model, wrn.index, wrn.message])
+        ws.append([wrn.severity, wrn.code, clean_model_name(wrn.model), wrn.index, wrn.message])
         r = ws.max_row
         fill = {
             "ERROR": "F4CCCC",
@@ -1408,55 +1392,23 @@ def write_warnings_sheet(wb: Workbook, warnings: Sequence[WarningRecord]) -> Non
         ws.column_dimensions[get_column_letter(idx)].width = width
 
 
-def leaf_category_masses(root: Occurrence) -> dict[str, float]:
-    totals: dict[str, float] = collections.defaultdict(float)
-    invalid: set[str] = set()
-    for occ in iter_occurrences(root):
-        if not occ.is_part:
-            continue
-        if math.isfinite(occ.mass_kg):
-            totals[occ.category] += occ.mass_kg
+def category_masses(root: Occurrence, categories: Optional[dict] = None) -> dict[str, float]:
+    """Sum terminal occurrence masses once, including uncategorized mass as OTHER."""
+    totals = dict.fromkeys(categories or {}, 0.0)
+    totals.setdefault("OTHER", 0.0)
+
+    def visit(node: Occurrence, inherited: str = "OTHER") -> None:
+        label = node.category if node.category != "OTHER" else inherited
+        if node.is_part or not node.children:
+            mass = node.mass_kg
+            totals[label] = totals.get(label, 0.0) + (mass if math.isfinite(mass) else math.inf)
         else:
-            invalid.add(occ.category)
-    for category in invalid:
-        totals[category] = math.inf
-    return dict(totals)
-
-
-def top_level_mass_breakdown(root: Occurrence) -> list[tuple[str, float]]:
-    """
-    Core-subassembly/direct-child breakdown with FASTENER mass removed from each
-    top-level bucket, then added once as a separate global bucket.
-    """
-    result: list[tuple[str, float]] = []
-    grouped: dict[str, float] = collections.defaultdict(float)
-    invalid: set[str] = set()
+            for child in node.children:
+                visit(child, label)
 
     for child in root.children:
-        if child.is_part and child.category == "FASTENER":
-            continue
-        value = mass_excluding_category_kg(child, "FASTENER")
-        if math.isfinite(value):
-            grouped[child.model] += value
-        else:
-            invalid.add(child.model)
-
-    for model in sorted(grouped, key=str.casefold):
-        result.append((model, grouped[model]))
-    for model in sorted(invalid, key=str.casefold):
-        result.append((model, math.inf))
-
-    fastener_mass = 0.0
-    fastener_invalid = False
-    for occ in iter_occurrences(root):
-        if occ.is_part and occ.category == "FASTENER":
-            if math.isfinite(occ.mass_kg):
-                fastener_mass += occ.mass_kg
-            else:
-                fastener_invalid = True
-    if fastener_mass or fastener_invalid:
-        result.append(("FASTENER (all leaf parts)", math.inf if fastener_invalid else fastener_mass))
-    return result
+        visit(child)
+    return totals
 
 
 def write_summary_sheet(
@@ -1470,12 +1422,14 @@ def write_summary_sheet(
     ws["A1"] = APP_NAME
     ws["A2"] = f"Version {APP_VERSION}"
     ws["A4"] = "Top Assembly"
-    ws["B4"] = root.model
+    ws["B4"] = clean_model_name(root.model)
     ws["A5"] = "Report Mass Unit"
     ws["B5"] = report_unit
     ws["A6"] = "Derived Assembly Mass"
     ws["B6"] = format_mass(root.mass_kg, report_unit) if math.isfinite(root.mass_kg) else "Inf"
     ws["B6"].number_format = "0.000000"
+    ws["A7"] = "Top Assembly Revision"
+    ws["B7"] = root.revision
 
     title_fill = PatternFill("solid", fgColor="1F4E78")
     for c in ("A1", "A2"):
@@ -1483,70 +1437,31 @@ def write_summary_sheet(
         ws[c].fill = title_fill
     ws.merge_cells("A1:H1")
     ws.merge_cells("A2:H2")
+    ws.column_dimensions["A"].width = 44
+    ws.column_dimensions["B"].width = 32
+    ws.freeze_panes = "A4"
 
-    top_breakdown = top_level_mass_breakdown(root)
-    start = 10
-    ws.cell(start, 1, "Top-Level Mass Breakdown")
-    ws.cell(start, 2, f"Mass [{report_unit}]")
-    ws.cell(start, 1).font = ws.cell(start, 2).font = Font(bold=True, color="FFFFFF")
-    ws.cell(start, 1).fill = ws.cell(start, 2).fill = PatternFill("solid", fgColor="5B9BD5")
-
-    valid_top_rows = []
-    for label, value_kg in top_breakdown:
-        start += 1
-        ws.cell(start, 1, label)
-        if math.isfinite(value_kg):
-            ws.cell(start, 2, kg_to_mass(value_kg, report_unit))
-            ws.cell(start, 2).number_format = "0.000000"
-            valid_top_rows.append(start)
-        else:
-            ws.cell(start, 2, "Inf")
-
-    if valid_top_rows:
-        chart = PieChart()
-        data = Reference(ws, min_col=2, min_row=min(valid_top_rows), max_row=max(valid_top_rows))
-        labels = Reference(ws, min_col=1, min_row=min(valid_top_rows), max_row=max(valid_top_rows))
-        chart.add_data(data, titles_from_data=False)
-        chart.set_categories(labels)
-        chart.title = "Top-Level Mass Distribution\n(Fasteners Separated)"
-        chart.height = 9
-        chart.width = 13
-        ws.add_chart(chart, "D4")
-
-    main = wb.create_sheet("Main Level Summary")
-    main.append(["Category / Main Level Model", f"Mass [{report_unit}]"])
-    totals = {}
-    def visit(node, inherited, main_model):
-        # Descendant classifications override inherited categories; count mass once.
-        category = node.category if node.category != "OTHER" else inherited
-        if node.is_part or not node.children:
-            label = category if category != "OTHER" else main_model
-            totals[label] = totals.get(label, 0.0) + node.mass_kg
-        else:
-            for child in node.children:
-                visit(child, category, main_model)
-    for child in root.children:
-        visit(child, "OTHER", child.model)
-    for label, mass in sorted(totals.items()):
-        main.append([label, format_mass(mass, report_unit) if math.isfinite(mass) else "Inf"])
-    for cell in main[1]:
+    category_sheet = wb.create_sheet("Categories")
+    category_sheet.append(["Category", f"Mass [{report_unit}]"])
+    totals = category_masses(root, categories)
+    for label, mass in totals.items():
+        category_sheet.append([label, format_mass(mass, report_unit) if math.isfinite(mass) else "Inf"])
+        category_sheet.cell(category_sheet.max_row, 2).number_format = "0.000000"
+    for cell in category_sheet[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = title_fill
-    main.column_dimensions["A"].width = 48
-    main.column_dimensions["B"].width = 22
-    main.freeze_panes = "A2"
+    category_sheet.column_dimensions["A"].width = 48
+    category_sheet.column_dimensions["B"].width = 22
+    category_sheet.freeze_panes = "A2"
+    category_sheet.auto_filter.ref = category_sheet.dimensions
     if summary_pie and totals and all(math.isfinite(v) and v >= 0 for v in totals.values()) and sum(totals.values()) > 0:
         chart = PieChart()
-        chart.add_data(Reference(main, min_col=2, min_row=2, max_row=main.max_row))
-        chart.set_categories(Reference(main, min_col=1, min_row=2, max_row=main.max_row))
-        chart.title = "Main Level Mass Distribution"
-        wb.create_chartsheet("Main Level Pie").add_chart(chart)
+        chart.add_data(Reference(category_sheet, min_col=2, min_row=2, max_row=category_sheet.max_row))
+        chart.set_categories(Reference(category_sheet, min_col=1, min_row=2, max_row=category_sheet.max_row))
+        chart.title = "Mass Distribution by Category"
+        wb.create_chartsheet("Categories Pie").add_chart(chart)
     elif summary_pie:
-        main.cell(main.max_row + 2, 1, "Pie omitted: incomplete or nonpositive mass data")
-
-    ws.column_dimensions["A"].width = 44
-    ws.column_dimensions["B"].width = 20
-    ws.freeze_panes = "A4"
+        category_sheet.cell(category_sheet.max_row + 2, 1, "Pie omitted: incomplete or nonpositive mass data")
 
 
 def write_metadata_sheet(
@@ -1559,7 +1474,8 @@ def write_metadata_sheet(
     rows = [
         ("Application", APP_NAME),
         ("Version", APP_VERSION),
-        ("Top Assembly", root.model),
+        ("Top Assembly", clean_model_name(root.model)),
+        ("Top Assembly Revision", root.revision),
         ("Report Unit", report_unit),
         ("BOM Column Order", json.dumps(resolve_column_order(settings.column_order), ensure_ascii=False)),
         ("Mass Warning Threshold", settings.high_mass_warning),
@@ -1576,6 +1492,7 @@ def write_metadata_sheet(
         ("Modifier Parameters", ", ".join(settings.modifier_parameters)),
         ("Created-On Parameters", ", ".join(settings.created_on_parameters)),
         ("Modified-On Parameters", ", ".join(settings.modified_on_parameters)),
+        ("Revision Parameters", ", ".join(settings.revision_parameters)),
         (
             "Categories",
             json.dumps(settings.categories, indent=2),
@@ -1618,6 +1535,7 @@ def save_json_report(
     warnings: Sequence[WarningRecord],
     metadata: dict[str, ModelMetadata],
     workspace_drawings: Sequence[str] = (),
+    categories: Optional[dict] = None,
 ) -> Path:
     """Write a machine-readable sidecar for harness and Visio-tree analysis."""
     json_path = output.with_suffix(".json")
@@ -1626,7 +1544,8 @@ def save_json_report(
         md = row.metadata
         return {
             "indices": list(row.indices),
-            "name": row.model,
+            "name": clean_model_name(row.model),
+            "revision": md.revision,
             "type": row.model_type,
             "immediate_assembly": row.immediate_assembly,
             "immediate_assembly_index": row.immediate_assembly_index,
@@ -1658,10 +1577,11 @@ def save_json_report(
         occurrence_rows.append(
             {
                 "index": occ.path,
-                "name": occ.model,
+                "name": clean_model_name(occ.model),
+                "revision": md.revision if md else None,
                 "type": occ.model_type,
                 "parent_index": occ.parent_path,
-                "parent_name": occ.parent_model,
+                "parent_name": clean_model_name(occ.parent_model),
                 "depth": occ.depth,
                 "category": occ.category,
                 "mass_unit": report_unit,
@@ -1678,14 +1598,16 @@ def save_json_report(
 
     payload = {
         "schema": "creo-assembly-mass-report/v4",
-        "top_assembly": root.model,
+        "top_assembly": clean_model_name(root.model),
+        "top_assembly_revision": metadata[root.model].revision if root.model in metadata else None,
+        "category_masses": {label: format_mass(mass, report_unit) for label, mass in category_masses(root, categories).items()},
         "report_mass_unit": report_unit,
         "derived_top_mass": format_mass(root.mass_kg, report_unit),
         "hierarchy": [row_dict(r) for r in hierarchy_rows],
         "unique_rollup": [row_dict(r) for r in unique_rows],
         "occurrences": occurrence_rows,
-        "workspace_drawings": list(workspace_drawings),
-        "warnings": [dataclasses.asdict(w) for w in warnings],
+        "workspace_drawings": [clean_model_name(name) for name in workspace_drawings],
+        "warnings": [{**dataclasses.asdict(w), "model": clean_model_name(w.model)} for w in warnings],
     }
     json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return json_path
@@ -1801,6 +1723,10 @@ def merge_settings(args: argparse.Namespace, config: dict[str, Any]) -> Settings
         settings.creator_parameters = args.creator_parameter
     if args.modifier_parameter:
         settings.modifier_parameters = args.modifier_parameter
+    if getattr(args, "revision_parameter", None):
+        settings.revision_parameters = args.revision_parameter
+    if not isinstance(settings.revision_parameters, list) or any(not isinstance(x, str) or not x.strip() for x in settings.revision_parameters):
+        raise ValueError("revision_parameters must be a list of nonempty parameter names.")
     if args.thumbnail_view:
         settings.thumbnail_views = args.thumbnail_view
 
@@ -1837,13 +1763,6 @@ def merge_settings(args: argparse.Namespace, config: dict[str, Any]) -> Settings
                 )
             parsed[name.strip().upper()] = patterns
         settings.categories = parsed
-
-    # Ensure FASTENER exists if user defined categories but omitted it.
-    if "FASTENER" not in settings.categories:
-        console_warn(
-            "No FASTENER category is configured. Fastener-separated summary "
-            "charts will therefore have no dedicated fastener bucket."
-        )
 
     if settings.descriptor_lookup.get("path") and args.config:
         settings.descriptor_lookup["path"] = str((Path(args.config).resolve().parent / settings.descriptor_lookup["path"]).resolve())
@@ -1909,11 +1828,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Last-modifier parameter in priority order. Repeat option as needed.",
     )
     p.add_argument(
+        "--revision-parameter", action="append",
+        help="Revision parameter in priority order. Repeat as needed.",
+    )
+    p.add_argument(
         "--category",
         action="append",
         help=(
-            "Filename classification: NAME=PATTERN1,PATTERN2. Repeat for multiple "
-            "categories. First matching category wins. Example: "
+            "Category classification: NAME=PATTERN1,PATTERN2. Use index:0.2 for branch rules. Repeat for multiple "
+            "categories. Index rules win; otherwise first matching filename category wins. Example: "
             "--category FASTENER=NAS,MS,AN --category HARNESS=HARNESS,WH"
         ),
     )
@@ -2011,7 +1934,7 @@ def run(settings: Settings) -> Path:
                 "No --assembly was supplied and Creo has no active model."
             )
 
-    if not top_model.lower().endswith(".asm"):
+    if model_type_from_name(top_model) != "ASSEMBLY":
         raise ValueError(
             f"Top model '{top_model}' is not an .asm file. "
             "This report expects a top-level assembly."
@@ -2092,6 +2015,7 @@ def run(settings: Settings) -> Path:
         warnings,
         metadata,
         workspace_drawings,
+        settings.categories,
     )
     console_info(f"JSON sidecar: {json_output}")
 

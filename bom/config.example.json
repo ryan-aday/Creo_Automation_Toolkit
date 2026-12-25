@@ -142,6 +142,7 @@
   "column_order": [
     "Index",
     "Name",
+    "Revision",
     "Mass Units",
     "Mass",
     "Qty",
@@ -165,5 +166,10 @@
     "Density (native mass/length³)",
     "Density Source",
     "Descriptor"
+  ],
+  "revision_parameters": [
+    "PTC_WM_REVISION",
+    "REVISION",
+    "REV"
   ]
 }

@@ -46,6 +46,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence
 
+from model_names import clean_model_name
+
 try:
     import creopyson
 except Exception:  # optional unless --export-xml is used
@@ -200,6 +202,7 @@ class SourceHarness:
     owner: str = ""
     created_by: str = ""
     last_modified_by: str = ""
+    revision: str = ""
 
 
 @dataclass
@@ -318,10 +321,10 @@ def discover_from_json(path: Path, tokens: Sequence[str]) -> list[SourceHarness]
     rows = data.get("hierarchy", data if isinstance(data, list) else [])
     found: dict[str, SourceHarness] = {}
     for row in rows:
-        name = str(row.get("name") or row.get("Name") or "")
+        name = clean_model_name(row.get("name") or row.get("Name") or "")
         if not name or not matches_harness(name, tokens):
             continue
-        if not name.lower().endswith(".asm"):
+        if not re.search(r"\.asm(?:\.\d+)?$", name, re.I):
             continue
         rec = found.setdefault(name, SourceHarness(name=name))
         indices = row.get("indices") or row.get("Index") or []
@@ -332,6 +335,7 @@ def discover_from_json(path: Path, tokens: Sequence[str]) -> list[SourceHarness]
         rec.owner = str(row.get("owner") or "")
         rec.created_by = str(row.get("created_by") or "")
         rec.last_modified_by = str(row.get("last_modified_by") or "")
+        rec.revision = str(row.get("revision") or row.get("Revision") or "")
     return sorted(found.values(), key=lambda x: x.name.casefold())
 
 
@@ -346,8 +350,8 @@ def discover_from_xlsx(path: Path, tokens: Sequence[str]) -> list[SourceHarness]
         raise ValueError("BOM Hierarchy has no Name column.")
     found: dict[str, SourceHarness] = {}
     for r in range(2, ws.max_row + 1):
-        name = str(ws.cell(r, name_col).value or "")
-        if not name.lower().endswith(".asm") or not matches_harness(name, tokens):
+        name = clean_model_name(ws.cell(r, name_col).value)
+        if not re.search(r"\.asm(?:\.\d+)?$", name, re.I) or not matches_harness(name, tokens):
             continue
         rec = found.setdefault(name, SourceHarness(name=name))
         idx = str(ws.cell(r, headers.get("Index", 1)).value or "")
@@ -359,6 +363,7 @@ def discover_from_xlsx(path: Path, tokens: Sequence[str]) -> list[SourceHarness]
             ("owner", "Owner"),
             ("created_by", "Created By"),
             ("last_modified_by", "Last Modified By"),
+            ("revision", "Revision"),
         ):
             col = headers.get(header)
             if col:
@@ -725,6 +730,7 @@ def analyze_harness(
         "owner": harness.owner,
         "created_by": harness.created_by,
         "last_modified_by": harness.last_modified_by,
+        "revision": harness.revision,
         "xml_file": str(xml_path),
         "spool_count": len(spools),
         "connection_count": len(connections),
@@ -750,6 +756,7 @@ def analyze_all(harnesses: Sequence[SourceHarness], cfg: Config) -> tuple[list[M
                     "owner": harness.owner,
                     "created_by": harness.created_by,
                     "last_modified_by": harness.last_modified_by,
+                    "revision": harness.revision,
                     "xml_file": str(xml_path),
                     "spool_count": 0,
                     "connection_count": 0,
@@ -798,6 +805,7 @@ def append_excel_sheets(workbook_path: Path, rows: Sequence[MassRow], summaries:
         "Assumption / Diameter Source",
         "XML File",
         "Warning",
+        "Revision",
     ]
     ws.append(headers)
     for cell in ws[1]:
@@ -831,6 +839,7 @@ def append_excel_sheets(workbook_path: Path, rows: Sequence[MassRow], summaries:
                 row.assumption,
                 row.xml_file,
                 row.warning,
+                meta.get("revision"),
             ]
         )
         rr = ws.max_row
@@ -843,7 +852,7 @@ def append_excel_sheets(workbook_path: Path, rows: Sequence[MassRow], summaries:
             ws.cell(rr, c).alignment = Alignment(vertical="top", wrap_text=True)
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
-    widths = [22, 28, 28, 20, 22, 24, 28, 24, 16, 12, 14, 16, 22, 14, 14, 22, 22, 20, 52, 50, 30]
+    widths = [22, 28, 28, 20, 22, 24, 28, 24, 16, 12, 14, 16, 22, 14, 14, 22, 22, 20, 52, 50, 30, 14]
     for i, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
     for r in range(2, ws.max_row + 1):
@@ -864,6 +873,7 @@ def append_excel_sheets(workbook_path: Path, rows: Sequence[MassRow], summaries:
         "Calculated Mass [kg]",
         "Unresolved Rows",
         "Warnings",
+        "Revision",
     ]
     ss.append(sheaders)
     for cell in ss[1]:
@@ -885,11 +895,12 @@ def append_excel_sheets(workbook_path: Path, rows: Sequence[MassRow], summaries:
                 s.get("mass_kg"),
                 s.get("unresolved_rows"),
                 "; ".join(s.get("warnings") or []),
+                s.get("revision"),
             ]
         )
     ss.freeze_panes = "A2"
     ss.auto_filter.ref = ss.dimensions
-    for i, width in enumerate([30, 24, 28, 20, 22, 24, 50, 10, 12, 22, 16, 50], 1):
+    for i, width in enumerate([30, 24, 28, 20, 22, 24, 50, 10, 12, 22, 16, 50, 14], 1):
         ss.column_dimensions[get_column_letter(i)].width = width
     for r in range(2, ss.max_row + 1):
         ss.cell(r, 10).number_format = "0.000000"
@@ -907,7 +918,7 @@ def append_excel_sheets(workbook_path: Path, rows: Sequence[MassRow], summaries:
         chart.set_categories(cats)
         chart.height = 8
         chart.width = 14
-        ss.add_chart(chart, "M2")
+        ss.add_chart(chart, "N2")
 
     wb.save(workbook_path)
 

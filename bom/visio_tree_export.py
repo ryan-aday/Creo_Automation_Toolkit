@@ -39,9 +39,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence
 
+from model_names import clean_model_name
+
 
 APP_NAME = "Creo High-Value Visio Feature Tree"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.2"
 
 
 DEFAULT_VISIO_CONFIG: dict[str, Any] = {
@@ -92,10 +94,11 @@ class TreeNode:
     y: float = 0.0
     width: float = 0.0
     height: float = 0.0
+    revision: Optional[str] = None
 
     @property
     def is_assembly(self) -> bool:
-        return self.model_type.upper() == "ASSEMBLY" or self.name.lower().endswith(".asm")
+        return self.model_type.upper() == "ASSEMBLY" or bool(re.search(r"\.asm(?:\.\d+)?$", clean_model_name(self.name), re.I))
 
 
 @dataclass
@@ -135,7 +138,7 @@ def depth_from_path(path: str) -> int:
 
 def strip_revision_extension(name: str) -> str:
     """Strip Creo extension and optional numeric disk revision (.1, .2, ...)."""
-    value = Path(str(name)).name.strip()
+    value = clean_model_name(Path(str(name)).name)
     # Examples: PART.PRT, PART.PRT.12, DRAWING.DRW.3
     value = re.sub(r"\.(?:prt|asm|drw)(?:\.\d+)?$", "", value, flags=re.IGNORECASE)
     return value
@@ -143,12 +146,12 @@ def strip_revision_extension(name: str) -> str:
 
 def normalize_file_name(item: Any) -> Optional[str]:
     if isinstance(item, str):
-        return Path(item).name
+        return clean_model_name(Path(item).name)
     if isinstance(item, dict):
         for key in ("file", "filename", "name", "number"):
             value = item.get(key)
             if isinstance(value, str) and value.strip():
-                return Path(value).name
+                return clean_model_name(Path(value).name)
     return None
 
 
@@ -227,7 +230,7 @@ def _rows_to_nodes(rows: Sequence[dict[str, Any]], top_assembly: str) -> dict[st
     nodes: dict[str, TreeNode] = {
         "0": TreeNode(
             path="0",
-            name=top_assembly,
+            name=clean_model_name(top_assembly),
             model_type="ASSEMBLY",
             parent_path="",
             depth=0,
@@ -239,7 +242,7 @@ def _rows_to_nodes(rows: Sequence[dict[str, Any]], top_assembly: str) -> dict[st
             indices = [x.strip() for x in re.split(r"[\n;,]+", raw_indices) if x.strip()]
         else:
             indices = [str(x).strip() for x in (raw_indices or []) if str(x).strip()]
-        name = str(row.get("name", row.get("Name", ""))).strip()
+        name = clean_model_name(row.get("name", row.get("Name", "")))
         if not name:
             continue
         model_type = str(row.get("type", row.get("Type", "PART"))).upper()
@@ -254,6 +257,7 @@ def _rows_to_nodes(rows: Sequence[dict[str, Any]], top_assembly: str) -> dict[st
                 thumbnail_path=str(thumbnail) if thumbnail else None,
                 material=row.get("material"),
                 descriptor=row.get("descriptor"),
+                revision=row.get("revision", row.get("Revision")),
             )
     return nodes
 
@@ -262,7 +266,7 @@ def load_report_json(path: Path) -> tuple[str, dict[str, TreeNode], list[str], d
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise ValueError("Report JSON must contain an object.")
-    top = str(payload.get("top_assembly") or "TOP.asm")
+    top = clean_model_name(payload.get("top_assembly") or "TOP.asm")
     drawing_files = normalize_file_list(payload.get("workspace_drawings", []))
 
     if isinstance(payload.get("occurrences"), list) and payload["occurrences"]:
@@ -275,13 +279,14 @@ def load_report_json(path: Path) -> tuple[str, dict[str, TreeNode], list[str], d
                 continue
             nodes[index] = TreeNode(
                 path=index,
-                name=str(item.get("name", "")),
+                name=clean_model_name(item.get("name", "")),
                 model_type=str(item.get("type", "PART")).upper(),
                 parent_path=str(item.get("parent_index", parent_path(index)) or ""),
                 depth=int(item.get("depth", depth_from_path(index))),
                 thumbnail_path=item.get("thumbnail_path"),
                 material=item.get("material"),
                 descriptor=item.get("descriptor"),
+                revision=item.get("revision"),
             )
         nodes.setdefault(
             "0",
@@ -292,6 +297,8 @@ def load_report_json(path: Path) -> tuple[str, dict[str, TreeNode], list[str], d
         if not isinstance(rows, list):
             raise ValueError("Report JSON does not contain a hierarchy list.")
         nodes = _rows_to_nodes(rows, top)
+    if nodes["0"].revision is None:
+        nodes["0"].revision = payload.get("top_assembly_revision")
     return top, nodes, drawing_files, payload
 
 
@@ -325,17 +332,22 @@ def load_report_xlsx(path: Path) -> tuple[str, dict[str, TreeNode], list[str], d
                 "thumbnail_path": val(r, "Thumbnail Path"),
                 "material": val(r, "Material"),
                 "descriptor": val(r, "Descriptor"),
+                "revision": val(r, "Revision"),
             }
         )
 
     top = "TOP.asm"
+    top_revision = None
     if "Report Metadata" in wb.sheetnames:
         meta = wb["Report Metadata"]
         for row in meta.iter_rows(min_row=2, values_only=True):
             if len(row) >= 2 and row[0] == "Top Assembly" and row[1]:
-                top = str(row[1])
-                break
+                top = clean_model_name(row[1])
+            elif len(row) >= 2 and row[0] == "Top Assembly Revision":
+                top_revision = row[1]
+    wb.close()
     nodes = _rows_to_nodes(rows, top)
+    nodes["0"].revision = top_revision
     return top, nodes, [], {"source": str(path), "hierarchy": rows}
 
 
@@ -428,9 +440,23 @@ def mark_high_value_nodes(
     return high_value_paths
 
 
+def validate_tree_links(nodes: dict[str, TreeNode]) -> None:
+    """Repair inconsistent parent references using authoritative occurrence paths."""
+    for key, node in nodes.items():
+        if key != node.path:
+            print(f"[WARNING] Node key {key!r} differs from path {node.path!r}; using key.", file=sys.stderr)
+            node.path = key
+        expected = parent_path(key)
+        if node.parent_path != expected:
+            print(f"[WARNING] {key}: parent {node.parent_path!r} corrected to {expected!r}.", file=sys.stderr)
+            node.parent_path = expected
+        node.depth = depth_from_path(key)
+
+
 def selected_with_ancestors(
     nodes: dict[str, TreeNode], high_value_paths: set[str], include_ancestors: bool = True
 ) -> dict[str, TreeNode]:
+    validate_tree_links(nodes)
     selected = set(high_value_paths)
     if include_ancestors:
         for path in list(high_value_paths):
@@ -468,6 +494,7 @@ def layout_tree(nodes: dict[str, TreeNode], config: dict[str, Any]) -> tuple[flo
     v_gap = float(config.get("vertical_gap_in", 0.9))
     margin = float(config.get("page_margin_in", 0.6))
 
+    validate_tree_links(nodes)
     children = _children_map(nodes)
     leaf_counter = 0
     raw_x: dict[str, float] = {}
@@ -495,6 +522,10 @@ def layout_tree(nodes: dict[str, TreeNode], config: dict[str, Any]) -> tuple[flo
         # Small separation between disconnected roots if any.
         leaf_counter += 1
 
+    missing = set(nodes) - set(raw_x)
+    if missing:
+        raise ValueError(f"Unpositioned occurrence indices: {sorted(missing, key=natural_path_key)}")
+
     min_x = min(raw_x.values()) if raw_x else 0.0
     max_x = max(raw_x.values()) if raw_x else 0.0
     max_depth = max(n.depth for n in nodes.values())
@@ -521,7 +552,10 @@ def build_tree_spec(
     nodes = {p: TreeNode(**asdict(n)) for p, n in all_nodes.items()}
     from descriptor_lookup import load_descriptors, find_descriptor
     from collections import Counter
+    validate_tree_links(nodes)
     entries = load_descriptors(config.get("descriptor_lookup", {}))
+    for n in nodes.values():
+        n.name = clean_model_name(n.name)
     counts = Counter((n.parent_path, n.name.casefold()) for n in nodes.values())
     for n in nodes.values():
         n.qty = counts[n.parent_path, n.name.casefold()]
@@ -534,10 +568,10 @@ def build_tree_spec(
             "or enable workspace drawing matching."
         )
     config = dict(config)
-    config["node_height_in"] = max(1.25, float(config.get("node_height_in", 1.25)))
+    config["node_height_in"] = max(1.25, float(config.get("node_height_in", 1.25)), 1.5 if any(n.revision is not None for n in selected.values()) else 1.25)
     page_w, page_h = layout_tree(selected, config)
     return TreeSpec(
-        top_assembly=top_assembly,
+        top_assembly=clean_model_name(top_assembly),
         nodes=sorted(selected.values(), key=lambda n: natural_path_key(n.path)),
         page_width_in=page_w,
         page_height_in=page_h,
@@ -583,6 +617,8 @@ def _image_data_uri(path: str) -> Optional[str]:
 
 def node_lines(node):
     lines = [node.path + f" | QTY (siblings): {node.qty}", node.name]
+    if node.revision is not None and str(node.revision).strip():
+        lines.append("Revision: " + str(node.revision))
     if not node.is_assembly:
         lines.append("Material: " + str(node.material or "Unknown"))
     if node.descriptor:
@@ -1150,7 +1186,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print(f"[INFO] {key.upper()}: {result[key]}")
         return 0
     except Exception as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
+        import traceback
+        print(f"[ERROR] {type(exc).__name__}: {exc}", file=sys.stderr)
+        traceback.print_exc()
         return 1
 
 

@@ -1,4 +1,4 @@
-"""Desktop launcher for Creo Assembly Mass Report v5.1. Python 3.10+."""
+"""Desktop launcher for Creo Assembly Mass Report v5.4. Python 3.10+."""
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import json, sys, subprocess, threading, queue, tempfile, os
@@ -45,7 +45,7 @@ class GUI(tk.Tk):
         self.field(self.run_tab,'excel','Harness workbook to update (optional)',browse='open')
         for key,label in [('preview','Visio preview only'),('export','Export harness XML from Creo'),('overwrite','Overwrite existing harness XML')]: self.field(self.run_tab,key,label,False)
         ttk.Label(self.run_tab,text='Mass report uses the settings in the other tabs. Standalone workflows use the existing report.').pack(anchor='w',pady=8)
-        for key,label,default in [('host','CREOSON host','localhost'),('port','CREOSON port',9056),('creo_version','Creo major version',11),('report_unit','Report mass unit (blank = automatic)',''),('high_mass_warning','High mass warning',50.0),('thumbnail_dir','Thumbnail folder',''),('thumbnails','Export thumbnails',True),('include_skeletons','Include skeletons',False),('summary_pie','Create Excel chart sheet',True)]: self.field(self.general,key,label,default,browse='dir' if key=='thumbnail_dir' else None)
+        for key,label,default in [('host','CREOSON host','localhost'),('port','CREOSON port',9056),('creo_version','Creo major version',11),('report_unit','Report mass unit (blank = automatic)',''),('high_mass_warning','High mass warning',50.0),('thumbnail_dir','Thumbnail folder',''),('thumbnails','Export thumbnails',True),('include_skeletons','Include skeletons',False),('summary_pie','Create Categories pie chart sheet',True),('revision_parameters','Revision parameters (comma separated)','PTC_WM_REVISION, REVISION, REV')]: self.field(self.general,key,label,default,browse='dir' if key=='thumbnail_dir' else None)
         ttk.Label(self.cat,text='Category rules (JSON). Index rules take priority; longest prefix wins.').pack(anchor='w'); self.cattext=self.editor(self.cat)
         ttk.Label(self.cols,text='Select a column and move it. All columns remain included.').pack(anchor='w'); self.list=tk.Listbox(self.cols,exportselection=False); self.list.pack(side='left',fill='both',expand=True)
         controls=ttk.Frame(self.cols); controls.pack(side='left',fill='y',padx=10)
@@ -81,6 +81,7 @@ class GUI(tk.Tk):
         for key,v in self.vars.items():
             if key in ('mode','assembly','source','output','excel','preview','export','overwrite'):continue
             group,_,name=key.partition('.'); val=c.get({'desc':'descriptor_lookup'}.get(group,group),{}).get(name) if name else c.get(key)
+            if key=='revision_parameters' and val is None:val=['PTC_WM_REVISION','REVISION','REV']
             if val is not None:v.set(', '.join(val) if isinstance(val,list) else val)
             elif not isinstance(v,tk.BooleanVar):v.set('')
     def collect(self):
@@ -90,7 +91,7 @@ class GUI(tk.Tk):
             group,_,name=key.partition('.'); val=v.get(); target=c.setdefault({'desc':'descriptor_lookup'}.get(group,group),{}) if name else c; k=name or key
             if key in ('port','creo_version'):val=int(val)
             elif key=='high_mass_warning':val=float(val)
-            elif k in ('descriptor_columns','high_value_substrings'):val=[x.strip() for x in val.split(',') if x.strip()]
+            elif k in ('descriptor_columns','high_value_substrings','revision_parameters'):val=[x.strip() for x in val.split(',') if x.strip()]
             elif k in ('report_unit','path','progid') and not val:val=None
             target[k]=val
         return c
